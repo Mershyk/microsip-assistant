@@ -1,0 +1,4 @@
+V2.1.3
+Flechas extendidas nativas mediante SendInput.
+Prueba solo navegación predeterminada.
+Mantiene bloqueos, respaldo y aprobación de guardado.

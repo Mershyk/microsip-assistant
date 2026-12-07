@@ -83,25 +83,70 @@ def class_sequence(stage, record, supervised=False, approved=False, nav=CLASS_NA
     else: raise ValueError('Etapa no permitida: escribir línea requiere confirmar el foco; F11 requiere modo supervisado y aprobación.')
     return [(kind, record[value] if kind=='text' else value) for kind,value in seq]
 
+# Dedicated Windows arrow keys: scan set 1, E0 prefix via EXTENDEDKEY.
+ARROW_SCANS = {'left': 0x4B, 'up': 0x48, 'right': 0x4D, 'down': 0x50}
+KEYEVENTF_EXTENDEDKEY = 0x0001
+KEYEVENTF_KEYUP = 0x0002
+KEYEVENTF_SCANCODE = 0x0008
+
+def arrow_events(key):
+    scan = ARROW_SCANS[key]
+    flags = KEYEVENTF_SCANCODE | KEYEVENTF_EXTENDEDKEY
+    return ((scan, flags), (scan, flags | KEYEVENTF_KEYUP))
+
+def native_arrow(key, user32=None, hold=0.08):
+    # Use fixed-width Windows ABI types; the union must also contain MOUSEINPUT
+    # to match sizeof(INPUT) on both 32- and 64-bit Windows.
+    from ctypes import Structure, Union, c_uint16, c_uint32, c_int32, c_size_t
+    class KEYBDINPUT(Structure):
+        _fields_ = [('wVk', c_uint16), ('wScan', c_uint16), ('dwFlags', c_uint32),
+                    ('time', c_uint32), ('dwExtraInfo', c_size_t)]
+    class MOUSEINPUT(Structure):
+        _fields_ = [('dx', c_int32), ('dy', c_int32), ('mouseData', c_uint32),
+                    ('dwFlags', c_uint32), ('time', c_uint32), ('dwExtraInfo', c_size_t)]
+    class HARDWAREINPUT(Structure):
+        _fields_ = [('uMsg', c_uint32), ('wParamL', c_uint16), ('wParamH', c_uint16)]
+    class INPUTUNION(Union):
+        _fields_ = [('ki', KEYBDINPUT), ('mi', MOUSEINPUT), ('hi', HARDWAREINPUT)]
+    class INPUT(Structure):
+        _fields_ = [('type', c_uint32), ('u', INPUTUNION)]
+    if user32 is None:
+        if sys.platform != 'win32': raise RuntimeError('Las flechas nativas requieren Windows.')
+        user32 = ctypes.WinDLL('user32', use_last_error=True)
+        user32.SendInput.argtypes = [c_uint32, ctypes.POINTER(INPUT), ctypes.c_int]
+        user32.SendInput.restype = c_uint32
+    def emit(event):
+        scan, flags = event
+        item = INPUT(); item.type = 1
+        item.u.ki = KEYBDINPUT(0, scan, flags, 0, 0)
+        if user32.SendInput(1, ctypes.byref(item), ctypes.sizeof(INPUT)) != 1:
+            raise RuntimeError('Windows no aceptó la flecha '+key+'. Revisa el estado remoto; no se enviarán más teclas.')
+    down, up = arrow_events(key)
+    emit(down)
+    try:
+        time.sleep(hold)
+    finally:
+        emit(up)
+
 class Assistant:
     def __init__(self, root):
-        self.root=root; root.title('Microsip Assistant | V2.1.2'); root.geometry('1160x730'); root.minsize(900,600)
+        self.root=root; root.title('Microsip Assistant | V2.1.3'); root.geometry('1160x730'); root.minsize(900,600)
         existed=DB.exists()
         self.db=sqlite3.connect(DB); self.db.row_factory=sqlite3.Row
         if existed:
             has_settings=self.db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='settings'").fetchone()
             migrated=has_settings and self.db.execute("SELECT 1 FROM settings WHERE k='v2_migration'").fetchone()
-            if not (has_settings and self.db.execute("SELECT 1 FROM settings WHERE k='v212_migration'").fetchone()):
-                backup=APP / ('respaldo_antes_V2_1_2_'+datetime.now().strftime('%Y%m%d_%H%M%S_%f')+'.sqlite3')
+            if not (has_settings and self.db.execute("SELECT 1 FROM settings WHERE k='v213_migration'").fetchone()):
+                backup=APP / ('respaldo_antes_V2_1_3_'+datetime.now().strftime('%Y%m%d_%H%M%S_%f')+'.sqlite3')
                 with sqlite3.connect(backup) as dest: self.db.backup(dest)
         self.db.executescript('''CREATE TABLE IF NOT EXISTS catalog(key TEXT PRIMARY KEY,name TEXT NOT NULL DEFAULT '',line TEXT NOT NULL DEFAULT '',qty INTEGER, target TEXT NOT NULL DEFAULT '',inv TEXT NOT NULL DEFAULT '',cls TEXT NOT NULL DEFAULT ''); CREATE TABLE IF NOT EXISTS log(id INTEGER PRIMARY KEY,ts TEXT DEFAULT (datetime('now','localtime')),action TEXT,key TEXT,detail TEXT); CREATE TABLE IF NOT EXISTS rules(id INTEGER PRIMARY KEY,word TEXT,line TEXT); CREATE TABLE IF NOT EXISTS settings(k TEXT PRIMARY KEY,v TEXT);''')
         if not self.db.execute("SELECT 1 FROM settings WHERE k='rules_init'").fetchone():
             self.db.executemany('INSERT INTO rules(word,line) VALUES(?,?)',RULES); self.db.execute("INSERT INTO settings VALUES('rules_init','1')"); self.db.commit()
         self.db.execute('CREATE TABLE IF NOT EXISTS lines(name TEXT PRIMARY KEY)')
-        self.db.execute("INSERT OR IGNORE INTO settings VALUES('v2_migration','1')"); self.db.execute("INSERT OR IGNORE INTO settings VALUES('v212_migration','1')"); self.db.commit()
+        self.db.execute("INSERT OR IGNORE INTO settings VALUES('v2_migration','1')"); self.db.execute("INSERT OR IGNORE INTO settings VALUES('v213_migration','1')"); self.db.commit()
         self.busy=False; self.stop=False; self.job=None; self.pending=None; self.only_pending={}
         self.style=ttk.Style(); self.style.theme_use('clam'); self.style.configure('Treeview',rowheight=26); self.style.configure('TButton',padding=5); self.style.configure('Header.TLabel',font=('Segoe UI',19,'bold')); self.style.configure('Hint.TLabel',foreground='#475569')
-        head=ttk.Frame(root,padding=(18,13)); head.pack(fill='x'); ttk.Label(head,text='Microsip Assistant',style='Header.TLabel').pack(side='left'); ttk.Label(head,text='V2.1.2  •  Inventario parcial  •  RDP supervisado',style='Hint.TLabel').pack(side='right')
+        head=ttk.Frame(root,padding=(18,13)); head.pack(fill='x'); ttk.Label(head,text='Microsip Assistant',style='Header.TLabel').pack(side='left'); ttk.Label(head,text='V2.1.3  •  Inventario parcial  •  RDP supervisado',style='Hint.TLabel').pack(side='right')
         self.stats=tk.StringVar(); ttk.Label(root,textvariable=self.stats,padding=(18,3)).pack(anchor='w')
         self.tabs=ttk.Notebook(root); self.tabs.pack(fill='both',expand=True,padx=14,pady=8)
         self.frames={}
@@ -373,7 +418,10 @@ class Assistant:
         if self.pga.position().x<=0 and self.pga.position().y<=0:raise RuntimeError('Parada de emergencia: esquina superior izquierda.')
     def keys_send(self,seq):
         for k in seq:
-            self.check_remote();self.pga.press(k);time.sleep(self.delay)
+            self.check_remote()
+            if k in ARROW_SCANS: native_arrow(k)
+            else: self.pga.press(k)
+            time.sleep(self.delay)
     def send_text(self,text):
         self.check_remote()
         if self.mode=='Pegar (Ctrl+V)':
@@ -444,12 +492,12 @@ class Assistant:
         if self.blocked() or not self.rdp_ready():return
         ks=self.keys('cls') or list(self.trees['cls'].get_children())
         rows=[dict(self.get(k)) for k in ks]
-        rows=[r for r in rows if r['target'] and r['target']!=r['line'] and self.valid_line(r['target']) and can_classify(r['name'],r['line'],r['target']) and not r['cls'].startswith(('V2.1 /','V2.1.1 /','V2.1.2 /'))]
+        rows=[r for r in rows if r['target'] and r['target']!=r['line'] and self.valid_line(r['target']) and can_classify(r['name'],r['line'],r['target']) and not r['cls'].startswith(('V2.1 /','V2.1.1 /','V2.1.2 /','V2.1.3 /'))]
         if not rows:messagebox.showinfo('Tandas','No hay propuestas nuevas en la selección/filtro. Si hay una operación V2.1 pendiente de revisión, comprueba Microsip y confirma manualmente o vuelve a asignar la propuesta tras descartar los cambios.');return
-        win=tk.Toplevel(self.root);win.title('Reclasificación por tandas V2.1.2');win.geometry('790x710');win.transient(self.root);win.grab_set()
+        win=tk.Toplevel(self.root);win.title('Reclasificación por tandas V2.1.3');win.geometry('790x710');win.transient(self.root);win.grab_set()
         ttk.Label(win,text=f'{len(rows)} propuestas disponibles',font=('Segoe UI',15,'bold'),padding=12).pack(anchor='w')
         ttk.Label(win,text='F3 → clave → Enter × 3 → Ctrl+M → navegación configurable → línea → Enter. Las pruebas continuas no cambian de ventana durante la secuencia ni envían F11.',wraplength=690,padding=10).pack(anchor='w')
-        mode=tk.StringVar(value='Continua');ttk.Radiobutton(win,text='Prueba continua sin guardar (1 artículo, sin confirmaciones intermedias)',variable=mode,value='Continua').pack(anchor='w',padx=15)
+        mode=tk.StringVar(value='Navegacion');ttk.Radiobutton(win,text='Prueba continua sin guardar (1 artículo, sin confirmaciones intermedias)',variable=mode,value='Continua').pack(anchor='w',padx=15)
         ttk.Radiobutton(win,text='Prueba continua solo navegación (no escribe la línea)',variable=mode,value='Navegacion').pack(anchor='w',padx=15)
         ttk.Radiobutton(win,text='Prueba guiada sin guardar (con revisiones)',variable=mode,value='Prueba sin guardar').pack(anchor='w',padx=15)
         ttk.Radiobutton(win,text='Supervisado (aprobar cada clave, línea y guardado)',variable=mode,value='Supervisado').pack(anchor='w',padx=15)
@@ -457,7 +505,7 @@ class Assistant:
         delay=tk.StringVar(value=self.setting('batch_delay','1.5'));limit=tk.StringVar(value='1');entrymode=tk.StringVar(value=self.setting('batch_text_mode','Teclear'));nav=tk.StringVar(value=self.setting('batch_nav','Enter,Enter,Down'))
         for label,var in [('Pausa entre acciones (0.5–10 s)',delay),('Artículos por tanda (0 = todos)',limit),('Navegación después de Ctrl+M',nav)]:
             b=self.bar(win);ttk.Label(b,text=label,width=36).pack(side='left',padx=10);ttk.Entry(b,textvariable=var,width=30).pack(side='left')
-        ttk.Label(win,text='Ejemplo: Enter,Enter,Down. Vacío = posicionamiento manual solo en modo guiado/supervisado. Las pruebas continuas requieren una secuencia de navegación.',wraplength=690,padding=6).pack(anchor='w')
+        ttk.Label(win,text='Flechas nativas de Windows (códigos extendidos). Ejemplo: Enter,Enter,Down. Vacío = posicionamiento manual solo en modo guiado/supervisado. Las pruebas continuas requieren una secuencia de navegación.',wraplength=690,padding=6).pack(anchor='w')
         ttk.Combobox(win,textvariable=entrymode,values=['Teclear','Pegar (Ctrl+V)'],state='readonly').pack(pady=6)
         ttk.Label(win,text='Inicia desde el catálogo de Artículos en RDP, sin fichas abiertas. En modo continuo tendrás 6 segundos al inicio; en los modos guiados, antes de cada etapa. Si aparece un error, no continúes. Esc o esquina superior izquierda detienen la ejecución; F12 nunca se envía.',wraplength=690,padding=10).pack(anchor='w')
         def start():
@@ -478,9 +526,9 @@ class Assistant:
     def batch_schedule(self,stage):
         self.root.iconify();self.root.after(6000,lambda:self.batch_run(stage))
     def batch_finish(self,message):
-        self.busy=False;self.root.deiconify();self.status.set(message);self.refresh();messagebox.showinfo('Reclasificación V2.1.2',message)
+        self.busy=False;self.root.deiconify();self.status.set(message);self.refresh();messagebox.showinfo('Reclasificación V2.1.3',message)
     def batch_state(self,r,state,detail=''):
-        self.db.execute('UPDATE catalog SET cls=? WHERE key=?',('V2.1.2 / '+state,r['key']));self.log('Reclasificación V2.1.2: '+state,r['key'],detail)
+        self.db.execute('UPDATE catalog SET cls=? WHERE key=?',('V2.1.3 / '+state,r['key']));self.log('Reclasificación V2.1.3: '+state,r['key'],detail)
     def batch_run(self,stage):
         r=self.batch_rows[self.batch_index];title=f'{self.batch_index+1}/{len(self.batch_rows)} · {r["key"]}'
         try:

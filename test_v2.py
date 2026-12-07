@@ -64,4 +64,27 @@ class Tests(unittest.TestCase):
             a.batch_finish.assert_called_once();self.assertIn('SIN F11',a.batch_finish.call_args.args[0])
             self.assertEqual([c.args[0] for c in a.send_text.call_args_list], ['CM-D']+(['NO USAR O DESCONTINUADOS'] if stage=='continuous' else []))
             self.assertEqual([c.args[0][0] for c in a.keys_send.call_args_list], ['f3','enter','enter','enter','enter','enter','down']+(['enter'] if stage=='continuous' else []))
+    def test_native_arrow_packets(self):
+        import ctypes
+        from asistente import arrow_events, native_arrow
+        from unittest.mock import patch
+        class FakeUser32:
+            def __init__(self): self.packets=[]
+            def SendInput(self,n,ptr,size):
+                obj=ptr._obj
+                self.packets.append((n,size,obj.type,obj.u.ki.wVk,obj.u.ki.wScan,obj.u.ki.dwFlags))
+                return 1
+        for key,scan in [('down',0x50),('right',0x4D),('up',0x48),('left',0x4B)]:
+            self.assertEqual(arrow_events(key),((scan,9),(scan,11)))
+            u=FakeUser32()
+            with patch('asistente.time.sleep'):native_arrow(key,u)
+            size=40 if ctypes.sizeof(ctypes.c_void_p)==8 else 28
+            self.assertEqual(u.packets,[(1,size,1,0,scan,9),(1,size,1,0,scan,11)])
+        from asistente import Assistant
+        from unittest.mock import MagicMock
+        a=Assistant.__new__(Assistant);a.pga=MagicMock();a.check_remote=MagicMock();a.delay=0
+        with patch('asistente.native_arrow') as arrow,patch('asistente.time.sleep'):
+            a.keys_send(['enter','down','right'])
+        a.pga.press.assert_called_once_with('enter')
+        self.assertEqual([c.args for c in arrow.call_args_list],[('down',),('right',)])
 if __name__=='__main__':unittest.main()

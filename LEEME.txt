@@ -61,7 +61,7 @@ solo tras revisar. Confirma guardado y siguiente para actualizar el catálogo lo
 La apertura y guardado remotos siguen requiriendo intervención; no es una
 reclasificación desatendida. No se modifican cantidades desde clasificación.
 
-RECLASIFICACIÓN POR TANDAS V2.1.2
+RECLASIFICACIÓN POR TANDAS V2.1.3
 Usa Clasificar artículos > Reclasificar por tandas. Selecciona las propuestas
 que quieras enviar; sin selección se toman las visibles. Tanda 1 por defecto.
 Las pruebas procesan solo un artículo y nunca envían F11 ni F12.
@@ -90,7 +90,7 @@ F11. El programa divide la secuencia en etapas con revisiones manuales.
 5. Autoriza continuar con el siguiente artículo si deseas hacerlo.
 0 = todos los pendientes visibles/seleccionados, únicamente en Supervisado.
 No uses F12. Si falla una etapa, comprueba la ficha y descarta o verifica
-el cambio. Un estado V2.1 /, V2.1.1 / o V2.1.2 / Revisar, Interrumpido o F11 enviado bloquea el
+el cambio. Un estado V2.1 /, V2.1.1 /, V2.1.2 / o V2.1.3 / Revisar, Interrumpido o F11 enviado bloquea el
 reintento por tandas hasta que confirmes manualmente el guardado o reasignes
 la propuesta tras descartar la edición. Nunca reintentes a ciegas.
 El modo desatendido queda deshabilitado: no existe verificación visual de
@@ -103,3 +103,11 @@ probados en Linux. Los archivos de propuestas reales se verificaron contra sus
 catálogos correspondientes. Instalador Windows y RDP no probados aquí.
 No hay OCR ni validación automática de datos guardados en Microsip. La versión
 no está firmada digitalmente. Usa pruebas descartables y autorización de empresa.
+
+V2.1.3 — DIAGNÓSTICO DE FLECHAS
+Las flechas ahora usan Win32 SendInput con scan code y KEYEVENTF_EXTENDEDKEY.
+La primera prueba predeterminada es solo navegación; no escribe la línea ni
+guarda. Si la categoría no queda enfocada, descarta la ficha y no ejecutes el
+modo de escritura. El programa no puede verificar el foco interno de Microsip.
+Si el artículo quedó pendiente de revisión, reasigna la propuesta solo después
+de descartar la edición remota. No se ha probado el envío real en Windows/RDP.
