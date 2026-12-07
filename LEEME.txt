@@ -1,14 +1,14 @@
-MICROSIP ASSISTANT V2 — Windows / Escritorio Remoto
+MICROSIP ASSISTANT V2.1 — Windows / Escritorio Remoto
 ==================================================
 Proyecto del instalador, NO contiene el Setup.exe compilado. Compila mediante
 GitHub Actions (GENERAR_INSTALADOR.txt); no necesitas Python en tu PC.
 No se conecta a Firebird ni instala nada en el servidor. No subir catálogos
 reales ni conteos a GitHub. Los ejemplos incluidos son ficticios.
 
-ACTUALIZACIÓN DESDE V1 O V1.1
+ACTUALIZACIÓN DESDE V1, V1.1 O V2
 Cierra la aplicación antes de instalar. Conserva el mismo AppId y carpeta:
 %LOCALAPPDATA%\MicrosipAssistant\inventario.sqlite3
-Copia esa carpeta como respaldo. V2 crea también un respaldo automático
+Copia esa carpeta como respaldo. V2.1 crea también un respaldo automático
 antes de migrar una base existente por primera vez. Conserva catálogo,
 conteos, propuestas, historial y reglas. No es necesario reinstalar V1.1.
 
@@ -52,7 +52,7 @@ Los artículos NO USAR solo se pueden reclasificar a NO USAR O DESCONTINUADOS;
 continúan bloqueados en inventario aunque se vean en el catálogo.
 Las reglas por nombre son sugerencias; no reemplazan propuestas ya asignadas.
 Reclasificar en RDP prepara una cola. Buscar clave en 6 s teclea la clave y
-una secuencia configurable (Enter por defecto; aún no verificada en tu RDP).
+una secuencia configurable (Enter tres veces por defecto; los ajustes anteriores se conservan).
 Debes enfocar el campo de búsqueda POR CLAVE y seleccionar su contenido.
 Abre/verifica la ficha exacta antes de Enviar línea en 6 s; enfoca Línea del
 artículo. Por defecto no envía teclas adicionales tras la línea. No configures
@@ -60,6 +60,31 @@ Enter hasta confirmar que no provoca un guardado inesperado. Guarda tú mismo
 solo tras revisar. Confirma guardado y siguiente para actualizar el catálogo local.
 La apertura y guardado remotos siguen requiriendo intervención; no es una
 reclasificación desatendida. No se modifican cantidades desde clasificación.
+
+RECLASIFICACIÓN POR TANDAS V2.1
+Usa Clasificar artículos > Reclasificar por tandas. Selecciona las propuestas
+que quieras enviar; sin selección se toman las visibles. Tanda 1 por defecto.
+Prueba sin guardar procesa solo un artículo, nunca envía F11. Empieza desde
+el catálogo Artículos de Microsip sin fichas abiertas. La secuencia indicada
+por el usuario es F3, clave, Enter x3, Ctrl+M, Enter x2, Down, línea, Enter,
+F11. El programa divide la secuencia en etapas con revisiones manuales.
+1. Vuelve al RDP en 6 s; se buscará y abrirá la ficha.
+2. Comprueba la clave principal exacta, nombre y que esté en modo consulta.
+   Regresa a la app para aceptar; vuelve a la misma ventana RDP en 6 s.
+3. Se activará edición y se tecleará la línea. Verifica la selección exacta.
+   En Prueba sin guardar termina aquí; descarta manualmente la edición.
+4. En Supervisado, autoriza expresamente F11 solo tras comprobar la ficha.
+   Vuelve a la misma ficha en 6 s; después verifica el guardado y el regreso
+   al catálogo. Confirma en la app para actualizar la línea local.
+5. Autoriza continuar con el siguiente artículo si deseas hacerlo.
+0 = todos los pendientes visibles/seleccionados, únicamente en Supervisado.
+No uses F12. Si falla una etapa, comprueba la ficha y descarta o verifica
+el cambio. Un estado V2.1 / Revisar, Interrumpido o F11 enviado bloquea el
+reintento por tandas hasta que confirmes manualmente el guardado o reasignes
+la propuesta tras descartar la edición. Nunca reintentes a ciegas.
+El modo desatendido queda deshabilitado: no existe verificación visual de
+clave, línea, diálogo de error ni guardado; la ventana RDP puede seguir activa
+incluso si el contenido remoto cambia. No se ha probado F11 en tu sesión real.
 
 PRUEBAS Y LÍMITES
 Sintaxis, pruebas unitarias, interfaz Tk, respaldo/migración y exportación parcial

@@ -15,8 +15,8 @@ GENERAR EL INSTALADOR SIN INSTALAR PYTHON EN TU PC
 GitHub compila en Windows; tu PC no necesita Python ni Inno Setup.
 No hay instalador ya compilado en este ZIP. La compilacion y la instalacion
 no se han probado en Windows. El EXE no tiene firma digital.
-V2 sustituye V1/V1.1 conservando el mismo identificador de instalacion. Los datos locales se
+V2.1 sustituye V1/V1.1/V2 conservando el mismo identificador de instalacion. Los datos locales se
 conservan en %LOCALAPPDATA%\MicrosipAssistant\inventario.sqlite3.
 La desinstalacion no borra ese archivo. Mantener copias de seguridad.
 La automatizacion RDP sigue siendo supervisada; el inventario nunca se guarda automaticamente.
-La V2 crea un respaldo de la base anterior al abrirse por primera vez.
+La V2.1 crea un respaldo de la base anterior al abrirse por primera vez.

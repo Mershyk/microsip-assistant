@@ -1,0 +1,8 @@
+V2.1 — Reclasificación por tandas supervisadas
+- Secuencia de teclado indicada por el usuario, con verificaciones entre etapas.
+- Prueba sin guardar (1 artículo) y modo Supervisado (1..N; 0 = todos).
+- F11 solo con autorización expresa; F12 nunca se envía.
+- Conserva modo guiado, inventarios parciales y protección NO USAR de V2.
+- Respaldo automático de la base local al iniciar la nueva versión.
+- No incluye modo desatendido: falta validación visual en RDP.
+- No incluye EXE compilado; ejecutar GitHub Actions.

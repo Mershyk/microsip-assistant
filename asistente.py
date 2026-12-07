@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Microsip Assistant V1 - local data, supervised RDP input; never saves in Microsip."""
+"""Microsip Assistant V2.1 - local data, supervised RDP input; classification saves only after user approval."""
 import csv, ctypes, io, os, re, sqlite3, sys, time, unicodedata
 from datetime import datetime
 from pathlib import Path
@@ -57,25 +57,36 @@ def proposal_records(rows,get,valid_line):
 
 RULES=[('PISTON','PISTONES'),('PISTÓN','PISTONES'),('MAZA','MAZAS PARA RUEDAS'),('KIT DE EMBRAGUE','KIT DE EMBRAGUE'),('BANDA DE TIEMPO','BANDAS DE TIEMPO'),('CEDAZO','EMPAQUES Y CEDAZOS'),('EMPAQUE','EMPAQUES Y CEDAZOS'),('FILTRO','FILTROS')]
 
+CLASS_SEARCH = (('key','f3'), ('text','key'), ('key','enter'), ('key','enter'), ('key','enter'))
+CLASS_EDIT = (('hotkey','ctrl+m'), ('key','enter'), ('key','enter'), ('key','down'), ('text','target'), ('key','enter'))
+CLASS_SAVE = (('key','f11'),)
+
+def class_sequence(stage, record, supervised=False, approved=False):
+    if stage=='search': seq=CLASS_SEARCH
+    elif stage=='edit': seq=CLASS_EDIT
+    elif stage=='save' and supervised and approved: seq=CLASS_SAVE
+    else: raise ValueError('Etapa no permitida: F11 requiere modo supervisado y aprobación.')
+    return [(kind, record[value] if kind=='text' else value) for kind,value in seq]
+
 class Assistant:
     def __init__(self, root):
-        self.root=root; root.title('Microsip Assistant | V2'); root.geometry('1160x730'); root.minsize(900,600)
+        self.root=root; root.title('Microsip Assistant | V2.1'); root.geometry('1160x730'); root.minsize(900,600)
         existed=DB.exists()
         self.db=sqlite3.connect(DB); self.db.row_factory=sqlite3.Row
         if existed:
             has_settings=self.db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='settings'").fetchone()
             migrated=has_settings and self.db.execute("SELECT 1 FROM settings WHERE k='v2_migration'").fetchone()
-            if not migrated:
-                backup=APP / ('respaldo_antes_V2_'+datetime.now().strftime('%Y%m%d_%H%M%S_%f')+'.sqlite3')
+            if not (has_settings and self.db.execute("SELECT 1 FROM settings WHERE k='v21_migration'").fetchone()):
+                backup=APP / ('respaldo_antes_V2_1_'+datetime.now().strftime('%Y%m%d_%H%M%S_%f')+'.sqlite3')
                 with sqlite3.connect(backup) as dest: self.db.backup(dest)
         self.db.executescript('''CREATE TABLE IF NOT EXISTS catalog(key TEXT PRIMARY KEY,name TEXT NOT NULL DEFAULT '',line TEXT NOT NULL DEFAULT '',qty INTEGER, target TEXT NOT NULL DEFAULT '',inv TEXT NOT NULL DEFAULT '',cls TEXT NOT NULL DEFAULT ''); CREATE TABLE IF NOT EXISTS log(id INTEGER PRIMARY KEY,ts TEXT DEFAULT (datetime('now','localtime')),action TEXT,key TEXT,detail TEXT); CREATE TABLE IF NOT EXISTS rules(id INTEGER PRIMARY KEY,word TEXT,line TEXT); CREATE TABLE IF NOT EXISTS settings(k TEXT PRIMARY KEY,v TEXT);''')
         if not self.db.execute("SELECT 1 FROM settings WHERE k='rules_init'").fetchone():
             self.db.executemany('INSERT INTO rules(word,line) VALUES(?,?)',RULES); self.db.execute("INSERT INTO settings VALUES('rules_init','1')"); self.db.commit()
         self.db.execute('CREATE TABLE IF NOT EXISTS lines(name TEXT PRIMARY KEY)')
-        self.db.execute("INSERT OR IGNORE INTO settings VALUES('v2_migration','1')"); self.db.commit()
+        self.db.execute("INSERT OR IGNORE INTO settings VALUES('v2_migration','1')"); self.db.execute("INSERT OR IGNORE INTO settings VALUES('v21_migration','1')"); self.db.commit()
         self.busy=False; self.stop=False; self.job=None; self.pending=None; self.only_pending={}
         self.style=ttk.Style(); self.style.theme_use('clam'); self.style.configure('Treeview',rowheight=26); self.style.configure('TButton',padding=5); self.style.configure('Header.TLabel',font=('Segoe UI',19,'bold')); self.style.configure('Hint.TLabel',foreground='#475569')
-        head=ttk.Frame(root,padding=(18,13)); head.pack(fill='x'); ttk.Label(head,text='Microsip Assistant',style='Header.TLabel').pack(side='left'); ttk.Label(head,text='V2  •  Inventario parcial  •  RDP supervisado',style='Hint.TLabel').pack(side='right')
+        head=ttk.Frame(root,padding=(18,13)); head.pack(fill='x'); ttk.Label(head,text='Microsip Assistant',style='Header.TLabel').pack(side='left'); ttk.Label(head,text='V2.1  •  Inventario parcial  •  RDP supervisado',style='Hint.TLabel').pack(side='right')
         self.stats=tk.StringVar(); ttk.Label(root,textvariable=self.stats,padding=(18,3)).pack(anchor='w')
         self.tabs=ttk.Notebook(root); self.tabs.pack(fill='both',expand=True,padx=14,pady=8)
         self.frames={}
@@ -121,7 +132,7 @@ class Assistant:
         self.trees['inv'].bind('<Double-1>',lambda _:self.edit_qty()); ttk.Label(f,text='Vacío = no contado. 0 = contado sin existencias. El envío nunca pulsa Guardar.').pack(anchor='w')
     def build_class(self):
         f=self.frames['cls']; b=self.bar(f); self.button(b,'Sugerir por nombre',self.suggest); self.button(b,'Editar reglas',self.edit_rules); self.button(b,'Asignar línea destino',self.set_target); self.button(b,'Quitar propuesta',self.clear_target); self.button(b,'Exportar cambios',lambda:self.export('cls')); self.button(b,'Importar propuestas',self.import_proposals)
-        b=self.bar(f); self.button(b,'Reclasificar en RDP',self.classify); self.button(b,'Confirmar guardado manual',self.confirm_class); self.button(b,'Seleccionar visibles',lambda:self.trees['cls'].selection_set(self.trees['cls'].get_children())); self.search('cls',f)
+        b=self.bar(f); self.button(b,'Reclasificar en RDP (guiado)',self.classify); self.button(b,'Reclasificar por tandas',self.batch_classify); self.button(b,'Confirmar guardado manual',self.confirm_class); self.button(b,'Seleccionar visibles',lambda:self.trees['cls'].selection_set(self.trees['cls'].get_children())); self.search('cls',f)
         self.tree('cls',f,[('key','Clave',135),('name','Nombre',350),('line','Línea actual',175),('target','Línea propuesta',175),('state','Estado',150)])
         self.trees['cls'].bind('<Double-1>',lambda _:self.set_target()); ttk.Label(f,text='Las sugerencias son locales. Confirma los nombres exactos de las líneas y guarda cada artículo en Microsip.').pack(anchor='w')
     def build_log(self):
@@ -414,6 +425,77 @@ class Assistant:
         finally:
             self.busy=False;self.root.deiconify();self.refresh();self.status.set(result);messagebox.showinfo('Resultado RDP',result)
             if self.kind in ('cls','cls_search') and getattr(self,'class_queue',[]):self.class_dialog()
+    def batch_classify(self):
+        if self.blocked() or not self.rdp_ready():return
+        ks=self.keys('cls') or list(self.trees['cls'].get_children())
+        rows=[dict(self.get(k)) for k in ks]
+        rows=[r for r in rows if r['target'] and r['target']!=r['line'] and self.valid_line(r['target']) and can_classify(r['name'],r['line'],r['target']) and not r['cls'].startswith('V2.1 /')]
+        if not rows:messagebox.showinfo('Tandas','No hay propuestas nuevas en la selección/filtro. Si hay una operación V2.1 pendiente de revisión, comprueba Microsip y confirma manualmente o vuelve a asignar la propuesta tras descartar los cambios.');return
+        win=tk.Toplevel(self.root);win.title('Reclasificación por tandas V2.1');win.geometry('740x555');win.transient(self.root);win.grab_set()
+        ttk.Label(win,text=f'{len(rows)} propuestas disponibles',font=('Segoe UI',15,'bold'),padding=12).pack(anchor='w')
+        ttk.Label(win,text='F3 → clave → Enter × 3 → Ctrl+M → Enter × 2 → ↓ → línea → Enter → F11 (solo con aprobación).',wraplength=690,padding=10).pack(anchor='w')
+        mode=tk.StringVar(value='Prueba sin guardar');ttk.Radiobutton(win,text='Prueba sin guardar (un artículo, no pulsa F11)',variable=mode,value='Prueba sin guardar').pack(anchor='w',padx=15)
+        ttk.Radiobutton(win,text='Supervisado (aprobar cada clave, línea y guardado)',variable=mode,value='Supervisado').pack(anchor='w',padx=15)
+        ttk.Label(win,text='Automático desatendido: no disponible hasta verificar visualmente clave, línea y guardado.',wraplength=690,padding=8).pack(anchor='w')
+        delay=tk.StringVar(value=self.setting('batch_delay','1.5'));limit=tk.StringVar(value='1');entrymode=tk.StringVar(value=self.setting('batch_text_mode','Teclear'))
+        for label,var in [('Pausa entre acciones (0.5–10 s)',delay),('Artículos por tanda (0 = todos)',limit)]:
+            b=self.bar(win);ttk.Label(b,text=label,width=36).pack(side='left',padx=10);ttk.Entry(b,textvariable=var,width=10).pack(side='left')
+        ttk.Combobox(win,textvariable=entrymode,values=['Teclear','Pegar (Ctrl+V)'],state='readonly').pack(pady=6)
+        ttk.Label(win,text='Inicia desde el catálogo de Artículos en RDP, sin fichas abiertas. En cada etapa tendrás 6 segundos para volver a la misma ventana RDP. Si aparece un error, no continúes. Esc o esquina superior izquierda detienen la ejecución; F12 nunca se envía.',wraplength=690,padding=10).pack(anchor='w')
+        def start():
+            try:
+                d=float(delay.get());n=quantity(limit.get());n=n or len(rows)
+                if not .5<=d<=10 or not 1<=n<=len(rows):raise ValueError('Pausa o tamaño de tanda fuera del rango.')
+                supervised=mode.get()=='Supervisado'
+                chosen=rows[:n if supervised else 1]
+                if entrymode.get()=='Teclear' and any(not re.fullmatch(r'[\x20-\x7e]+',r[f]) for r in chosen for f in ('key','target')):raise ValueError('Selecciona Pegar para claves o líneas con caracteres no ASCII.')
+            except ValueError as e:messagebox.showerror('Configuración',str(e),parent=win);return
+            if not messagebox.askyesno('Iniciar',f'{len(chosen)} artículo(s). Verifica que estás autorizado y que el catálogo está abierto. No se verifican automáticamente los diálogos internos de Microsip. ¿Continuar?',parent=win):return
+            self.delay=d;self.mode=entrymode.get();self.save_settings({'batch_delay':str(d),'batch_text_mode':self.mode});self.batch_rows=chosen;self.batch_index=0;self.batch_supervised=supervised;self.batch_hwnd=None;self.batch_approved=False;self.busy=True;self.stop=False;win.destroy();self.batch_schedule('search')
+        ttk.Button(win,text='Iniciar cuenta regresiva (6 s)',command=start).pack(pady=10)
+    def batch_schedule(self,stage):
+        self.root.iconify();self.root.after(6000,lambda:self.batch_run(stage))
+    def batch_finish(self,message):
+        self.busy=False;self.root.deiconify();self.status.set(message);self.refresh();messagebox.showinfo('Reclasificación V2.1',message)
+    def batch_state(self,r,state,detail=''):
+        self.db.execute('UPDATE catalog SET cls=? WHERE key=?',('V2.1 / '+state,r['key']));self.log('Reclasificación V2.1: '+state,r['key'],detail)
+    def batch_run(self,stage):
+        r=self.batch_rows[self.batch_index];title=f'{self.batch_index+1}/{len(self.batch_rows)} · {r["key"]}'
+        try:
+            live=self.get(r['key'])
+            if not live or live['target']!=r['target'] or not self.valid_line(r['target']) or not can_classify(live['name'],live['line'],r['target']):raise RuntimeError('La propuesta ya no es válida.')
+            hwnd=self.remote_window()
+            if not hwnd or (self.batch_hwnd is not None and hwnd!=self.batch_hwnd):raise RuntimeError('No se detectó la misma ventana RDP activa.')
+            self.batch_hwnd=hwnd;self.remote=hwnd
+            seq=class_sequence(stage,r,self.batch_supervised,self.batch_approved)
+            self.batch_state(r,'Revisar',f'Inicio etapa {stage}; destino {r["target"]}')
+            for kind,value in seq:
+                if kind=='text':self.send_text(value)
+                elif kind=='key':self.keys_send([value])
+                elif kind=='hotkey':self.check_remote();self.pga.hotkey(*value.split('+'));time.sleep(self.delay)
+            self.root.deiconify();self.root.update_idletasks()
+            if stage=='search':
+                if messagebox.askyesno(title,f'Comprueba en RDP que la ficha abierta es exactamente {r["key"]}: {r["name"]}. Debe estar en modo consulta, sin diálogos. ¿Es correcto?\n\nSí: vuelve a RDP en 6 s; se enviará Ctrl+M y el cambio de línea. No: se detiene.',default='no'):
+                    self.batch_schedule('edit');return
+                self.batch_finish('Detenido sin enviar edición. Comprueba la ficha antes de reintentar.');return
+            if stage=='edit':
+                self.batch_state(r,'Línea enviada / revisar',r['target'])
+                if not self.batch_supervised:
+                    self.batch_finish(f'Prueba terminada SIN F11. Comprueba la clave {r["key"]} y la línea {r["target"]} en RDP. Descarta la edición si no quieres guardarla. No se actualizó la línea local.');return
+                if messagebox.askyesno(title,f'Verifica en RDP la clave exacta {r["key"]}, el nombre y que la línea seleccionada sea exactamente {r["target"]}. No debe haber errores ni cambios adicionales.\n\n¿Autorizas guardar ESTA ficha con F11? Tras aceptar, vuelve a esa misma ficha en 6 s.',default='no'):
+                    self.batch_approved=True;self.batch_schedule('save');return
+                self.batch_finish('Guardado no autorizado. Revisa o descarta la ficha en Microsip.');return
+            self.batch_approved=False;self.batch_state(r,'F11 enviado / verificar',r['target'])
+            if not messagebox.askyesno(title,f'¿Comprobaste que F11 guardó correctamente {r["key"]} con la línea {r["target"]} y que regresaste al catálogo de Artículos sin errores?\n\nNo marques Sí si no lo verificaste.',default='no'):
+                self.batch_finish('Guardado sin confirmar. El catálogo local no se actualizó; revisa Microsip antes de reintentar.');return
+            self.mark_class(r['key']);self.batch_index+=1
+            if self.batch_index>=len(self.batch_rows):self.batch_finish(f'{self.batch_index} artículo(s) con guardado confirmado por ti.');return
+            nxt=self.batch_rows[self.batch_index]
+            if not messagebox.askyesno('Siguiente artículo',f'Siguiente: {nxt["key"]} → {nxt["target"]}. ¿Continuar desde el catálogo? Tendrás 6 segundos para volver a RDP.',default='no'):
+                self.batch_finish(f'Tanda detenida. {self.batch_index} guardados confirmados; los restantes siguen pendientes.');return
+            self.batch_schedule('search')
+        except Exception as e:
+            self.batch_approved=False;self.batch_state(r,'Interrumpido / revisar',str(e));self.batch_finish(f'Detenido: {e}. Revisa la ficha remota; no reintentes sin comprobar qué ocurrió. No se confirmó ningún cambio de esta etapa.')
     def classify(self):
         if self.blocked():return
         ks=self.keys('cls') or list(self.trees['cls'].get_children());rows=[self.get(k) for k in ks];rows=[r for r in rows if r['target'] and r['target']!=r['line'] and self.valid_line(r['target']) and can_classify(r['name'],r['line'],r['target'])]
@@ -428,7 +510,7 @@ class Assistant:
         b=self.bar(win);self.button(b,'Copiar clave',lambda:copy(r['key']));self.button(b,'Copiar línea destino',lambda:copy(r['target']))
         ttk.Label(win,text='1. Abre el artículo en Microsip por su clave exacta.\n2. Verifica la clave principal y selecciona el campo Línea del artículo.\n3. Selecciona la línea manualmente o prueba el envío de texto.\n4. Revisa la línea y guarda en Microsip; después confirma aquí.',wraplength=620,padding=10).pack(anchor='w')
         mode=tk.StringVar(value=self.setting('cls_mode','Teclear'));ttk.Combobox(win,textvariable=mode,values=['Teclear','Pegar (Ctrl+V)'],state='readonly').pack()
-        search_keys=tk.StringVar(value=self.setting('cls_search_seq','Enter'));line_keys=tk.StringVar(value=self.setting('cls_line_seq',''))
+        search_keys=tk.StringVar(value=self.setting('cls_search_seq','Enter,Enter,Enter'));line_keys=tk.StringVar(value=self.setting('cls_line_seq',''))
         for label,var in [('Tras escribir clave en búsqueda',search_keys),('Tras escribir línea (vacío = ninguna tecla)',line_keys)]:
             b=self.bar(win);ttk.Label(b,text=label,width=42).pack(side='left');ttk.Entry(b,textvariable=var,width=20).pack(side='left')
         def search_send():
