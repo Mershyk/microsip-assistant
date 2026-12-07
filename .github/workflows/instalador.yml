@@ -1,0 +1,43 @@
+name: Compilar instalador de Windows
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/instalador.yml'
+      - 'asistente.py'
+      - 'requirements.txt'
+      - 'MicrosipAssistant.iss'
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          architecture: x64
+      - name: Instalar dependencias y empaquetar
+        shell: pwsh
+        run: |
+          python -m pip install -r requirements.txt pyinstaller
+          if ($LASTEXITCODE -ne 0) { throw 'Error al instalar dependencias' }
+          python -m py_compile asistente.py
+          if ($LASTEXITCODE -ne 0) { throw 'Error de sintaxis' }
+          python -m PyInstaller --noconfirm --clean --onedir --windowed --name MicrosipAssistant asistente.py
+          if ($LASTEXITCODE -ne 0) { throw 'Error de PyInstaller' }
+      - name: Compilar Setup.exe
+        shell: pwsh
+        run: |
+          $iscc = Get-Command ISCC.exe -ErrorAction SilentlyContinue
+          if ($iscc) { $compiler = $iscc.Source } else { $compiler = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" }
+          if (!(Test-Path $compiler)) { throw 'Inno Setup no encontrado' }
+          & $compiler MicrosipAssistant.iss
+          if ($LASTEXITCODE -ne 0) { throw 'Error de Inno Setup' }
+          if (!(Test-Path 'output/MicrosipAssistant_Setup.exe')) { throw 'No se genero el instalador' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MicrosipAssistant_Setup
+          path: output/MicrosipAssistant_Setup.exe
+          if-no-files-found: error
