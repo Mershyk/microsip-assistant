@@ -1,0 +1,21 @@
+GENERAR EL INSTALADOR SIN INSTALAR PYTHON EN TU PC
+
+1. Crea un repositorio privado en https://github.com/new.
+2. Descomprime este ZIP y sube los archivos de la raiz del proyecto al
+   repositorio. No subas catalogos reales ni datos de la empresa.
+3. Comprueba que existe .github/workflows/instalador.yml en GitHub.
+   Si no se subio, usa Add file > Create new file, escribe esa ruta exacta
+   y pega el contenido de instalador.yml; haz commit.
+4. Abre Actions > Compilar instalador de Windows. Si no se inicio solo,
+   selecciona Run workflow. Actions debe estar habilitado.
+5. Tras una compilacion exitosa, abre esa ejecucion y descarga el artefacto
+   MicrosipAssistant_Setup. Descomprime el artefacto y ejecuta Setup.exe
+   (nombre completo: MicrosipAssistant_Setup.exe).
+
+GitHub compila en Windows; tu PC no necesita Python ni Inno Setup.
+No hay instalador ya compilado en este ZIP. La compilacion y la instalacion
+no se han probado en Windows. El EXE no tiene firma digital.
+No se modifica el programa V1; solo su empaquetado. Los datos locales se
+conservan en %LOCALAPPDATA%\MicrosipAssistant\inventario.sqlite3.
+La desinstalacion no borra ese archivo. Mantener copias de seguridad.
+La automatizacion RDP sigue siendo supervisada y no guarda documentos.

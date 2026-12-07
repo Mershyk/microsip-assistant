@@ -1,0 +1,50 @@
+MICROSIP ASSISTANT V1 — Prototipo para Windows
+============================================
+Requisitos del instalador compilado: Windows de 64 bits. Python y las
+dependencias se incluyen en el paquete. No instala nada en el servidor.
+Este proyecto permite construir el instalador; el EXE no se ha compilado
+ni probado durante esta entrega.
+
+Datos: %LOCALAPPDATA%\MicrosipAssistant\inventario.sqlite3
+El catálogo, conteos, propuestas e historial se guardan en ese archivo.
+Cierra la aplicación antes de copiarlo como respaldo. No hay conexión con Firebird.
+
+CATÁLOGO
+Importa TXT/CSV delimitado por tabulación, coma, punto y coma o barra vertical.
+Configura encabezados y columnas de clave, nombre y línea. Respeta ceros y guiones.
+No admite PDF, Excel XLSX directo ni TXT de ancho fijo. Exporta a CSV/TXT antes.
+Los archivos de ejemplo son ficticios; jamás los envíes a Microsip.
+
+INVENTARIO
+Selecciona un artículo y captura la cantidad física, o importa clave/cantidad.
+Vacío es pendiente; 0 es conteo real. Solo cantidades enteras no negativas.
+Por defecto oculta NO USAR; se excluyen del envío aunque estén visibles.
+Antes de enviar, abre un documento de prueba SIN GUARDAR en Microsip y verifica
+almacén y fecha. Selecciona una fila local y envía una sola en la primera prueba.
+Durante los 6 segundos, activa Escritorio Remoto y enfoca la celda vacía de clave.
+Secuencia inicial configurable: clave, Tab, cantidad, Enter. Ajusta tras la prueba.
+Teclear usa distribución de teclado de Windows; confirma guiones y caracteres.
+Modo pegar depende de que RDP permita portapapeles y Microsip acepte Ctrl+V.
+La esquina superior izquierda detiene el envío; cambiar de ventana también.
+Esc también lo detiene si Windows lo detecta, pero puede llegar a Microsip.
+El control de foco NO detecta diálogos internos de Microsip. Supervisa siempre.
+No hay OCR ni comprobación de valores escritos. No se pulsa Guardar.
+Enviado / revisar indica teclas enviadas, no un cambio confirmado en el servidor.
+Si el envío se interrumpe, comprueba la fila remota antes de marcar para reintentar.
+
+CLASIFICACIÓN
+Edita reglas de palabras clave = nombre exacto de línea de Microsip. Las reglas
+incluidas son ejemplos, no un catálogo oficial. Sugerir por nombre analiza las
+filas seleccionadas o visibles. Revisa las propuestas y asigna líneas en lote.
+El modo RDP es guiado: copia la clave, abre el artículo en Microsip y comprueba
+su clave principal, enfoca Línea del artículo, selecciona la línea correcta o
+prueba Enviar texto. No selecciona ni guarda automáticamente una línea remota.
+Si usas Enviar texto, revisa manualmente el resultado en Microsip, guarda si es
+correcto y vuelve al asistente para confirmar guardado. La cola se puede reabrir.
+No se cambia nombre, clave, costos ni existencias desde este módulo.
+
+LIMITACIONES
+No probado contra un servidor Microsip real ni ejecutado en Windows durante su
+preparación. No se garantiza compatibilidad con la distribución de teclado o
+configuración de tu RDP. Primera prueba: un artículo, documento descartable y
+sin guardar. No usar en producción hasta verificar la secuencia y autorización.
