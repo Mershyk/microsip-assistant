@@ -1,4 +1,4 @@
-MICROSIP ASSISTANT V2.1.1 — Windows / Escritorio Remoto
+MICROSIP ASSISTANT V2.2 — Windows / Escritorio Remoto
 ==================================================
 Proyecto del instalador, NO contiene el Setup.exe compilado. Compila mediante
 GitHub Actions (GENERAR_INSTALADOR.txt); no necesitas Python en tu PC.
@@ -8,7 +8,7 @@ reales ni conteos a GitHub. Los ejemplos incluidos son ficticios.
 ACTUALIZACIÓN DESDE V1, V1.1 O V2
 Cierra la aplicación antes de instalar. Conserva el mismo AppId y carpeta:
 %LOCALAPPDATA%\MicrosipAssistant\inventario.sqlite3
-Copia esa carpeta como respaldo. V2.1.1 crea también un respaldo automático
+Copia esa carpeta como respaldo. V2.2 crea también un respaldo automático
 antes de migrar una base existente por primera vez. Conserva catálogo,
 conteos, propuestas, historial y reglas. No es necesario reinstalar V1.1.
 
@@ -61,7 +61,7 @@ solo tras revisar. Confirma guardado y siguiente para actualizar el catálogo lo
 La apertura y guardado remotos siguen requiriendo intervención; no es una
 reclasificación desatendida. No se modifican cantidades desde clasificación.
 
-RECLASIFICACIÓN POR TANDAS V2.1.3
+RECLASIFICACIÓN POR TANDAS — MODOS GUIADOS Y DE PRUEBA
 Usa Clasificar artículos > Reclasificar por tandas. Selecciona las propuestas
 que quieras enviar; sin selección se toman las visibles. Tanda 1 por defecto.
 Las pruebas procesan solo un artículo y nunca envían F11 ni F12.
@@ -90,17 +90,16 @@ F11. El programa divide la secuencia en etapas con revisiones manuales.
 5. Autoriza continuar con el siguiente artículo si deseas hacerlo.
 0 = todos los pendientes visibles/seleccionados, únicamente en Supervisado.
 No uses F12. Si falla una etapa, comprueba la ficha y descarta o verifica
-el cambio. Un estado V2.1 /, V2.1.1 /, V2.1.2 / o V2.1.3 / Revisar, Interrumpido o F11 enviado bloquea el
+el cambio. Un estado V2.1 /, V2.1.1 /, V2.1.2 / V2.1.3 / o V2.2 / Revisar, Interrumpido o F11 enviado bloquea el
 reintento por tandas hasta que confirmes manualmente el guardado o reasignes
 la propuesta tras descartar la edición. Nunca reintentes a ciegas.
-El modo desatendido queda deshabilitado: no existe verificación visual de
+El modo completamente desatendido sigue sin ser seguro: no existe verificación visual de
 clave, línea, diálogo de error ni guardado; la ventana RDP puede seguir activa
-incluso si el contenido remoto cambia. No se ha probado F11 en tu sesión real.
+incluso si el contenido remoto cambia. El nuevo modo vigilado requiere que primero compruebes F11 en tu sesión real.
 
 PRUEBAS Y LÍMITES
 Sintaxis, pruebas unitarias, interfaz Tk, respaldo/migración y exportación parcial
-probados en Linux. Los archivos de propuestas reales se verificaron contra sus
-catálogos correspondientes. Instalador Windows y RDP no probados aquí.
+probados en Linux en las versiones previas; la V2.2 incluye pruebas simuladas de tandas. Instalador Windows y RDP no probados aquí.
 No hay OCR ni validación automática de datos guardados en Microsip. La versión
 no está firmada digitalmente. Usa pruebas descartables y autorización de empresa.
 
@@ -111,3 +110,26 @@ guarda. Si la categoría no queda enfocada, descarta la ficha y no ejecutes el
 modo de escritura. El programa no puede verificar el foco interno de Microsip.
 Si el artículo quedó pendiente de revisión, reasigna la propuesta solo después
 de descartar la edición remota. No se ha probado el envío real en Windows/RDP.
+
+V2.2 — AUTOMÁTICO VIGILADO
+Antes de usarlo, prueba un cambio real con el modo Supervisado y confirma
+que F11 guarda y vuelve al catálogo. Revisa clave, nombre y línea.
+Selecciona explícitamente las claves que deseas procesar; no se permite
+automático por filtro sin selección. Elige Reclasificar por tandas >
+Automático vigilado. Primera tanda: 1. Pausa recomendada: 1.5 segundos.
+Tras autorizar F11 y la tanda, vuelve en 6 s al catálogo Artículos de RDP.
+Cada artículo: F3, clave, Enter x3, Ctrl+M, Enter x2, Down, línea, Enter, F11.
+La navegación sigue configurable; las flechas conservan SendInput nativo.
+No se envía F12. Sin confirmaciones intermedias. Vigila continuamente.
+Escape mantenido, esquina superior izquierda o pérdida de ventana activa
+detienen las teclas; NO revierten cambios ya guardados. Una alerta dentro de
+la sesión RDP puede no detectarse: detén manualmente si aparece.
+Empieza con 1, luego 3–5. 0 = todos los pendientes explícitamente seleccionados.
+El estado F11 enviado / verificar NO significa que se guardó correctamente.
+Verifica cada ficha en Microsip; selecciona únicamente fichas verificadas y
+pulsa Confirmar tanda revisada. Esto actualiza SOLO sus líneas locales.
+No reenvíes una ficha pendiente de revisión; si el guardado no ocurrió,
+verifica y descarta la edición remota antes de reasignar su propuesta.
+La V2.2 reconoce también NO (USAR CLAVE) y NO SAR ESTA CLAVE. No toca
+las cantidades durante la reclasificación y conserva los inventarios parciales.
+No subir catálogos reales a GitHub. No hay EXE compilado en este ZIP.

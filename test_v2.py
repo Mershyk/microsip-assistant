@@ -87,4 +87,51 @@ class Tests(unittest.TestCase):
             a.keys_send(['enter','down','right'])
         a.pga.press.assert_called_once_with('enter')
         self.assertEqual([c.args for c in arrow.call_args_list],[('down',),('right',)])
+    def test_new_no_usar_variants(self):
+        for name in ['BALATA TRAS 565 NO (USAR CLAVE)', 'UN202 CHICOTE (NO SAR ESTA CLAVE)', 'NO USAR ESTA CALVE']:
+            self.assertTrue(excluded(name))
+            self.assertTrue(can_classify(name,'','NO USAR O DESCONTINUADOS'))
+            self.assertFalse(can_classify(name,'','BATERIAS'))
+        self.assertFalse(excluded('SENSOR PARA USAR'))
+    def test_automatic_sequence(self):
+        from asistente import automatic_sequence
+        r={'key':'DEMO-001','target':'NO USAR O DESCONTINUADOS'}
+        with self.assertRaises(ValueError):automatic_sequence(r)
+        self.assertEqual(automatic_sequence(r,authorized=True),class_sequence('continuous',r)+[('key','f11')])
+        self.assertNotIn(('key','f12'),automatic_sequence(r,authorized=True))
+    def test_automatic_batch_and_abort(self):
+        from asistente import Assistant
+        from unittest.mock import MagicMock,patch
+        for abort in (False,True):
+            a=Assistant.__new__(Assistant)
+            rows=[dict(key=k,name='NO USAR',line='GENERAL',target='NO USAR O DESCONTINUADOS',cls='') for k in ('DEMO-001','DEMO-002','DEMO-003')]
+            a.batch_rows=rows;a.batch_nav=('enter','enter','down');a.batch_auto_authorized=True;a.delay=0
+            for method in ('get','valid_line','remote_window','batch_state','batch_finish','send_text','keys_send','check_remote','remote_pause','mark_class'):
+                setattr(a,method,MagicMock())
+            a.get.side_effect={r['key']:r for r in rows}.get;a.valid_line.return_value=True;a.remote_window.return_value=123;a.pga=MagicMock();a.root=MagicMock()
+            if abort:
+                def send(v):
+                    if v=='DEMO-002':raise RuntimeError('Escape')
+                a.send_text.side_effect=send
+            with patch('asistente.messagebox.askyesno') as dlg:a.run_automatic_classification();dlg.assert_not_called()
+            self.assertEqual([c.args[0][0] for c in a.keys_send.call_args_list].count('f11'),1 if abort else 3)
+            self.assertNotIn('f12',[c.args[0][0] for c in a.keys_send.call_args_list])
+            self.assertEqual([c.args[0] for c in a.send_text.call_args_list], ['DEMO-001','NO USAR O DESCONTINUADOS','DEMO-002'] if abort else [v for r in rows for v in (r['key'],r['target'])])
+            a.mark_class.assert_not_called();a.root.deiconify.assert_not_called();a.batch_finish.assert_called_once()
+            self.assertFalse(a.batch_auto_authorized)
+            self.assertEqual(sum(c.args[1]=='F11 enviado / verificar' for c in a.batch_state.call_args_list),1 if abort else 3)
+            if abort:self.assertIn('Interrumpido / revisar',[c.args[1] for c in a.batch_state.call_args_list])
+    def test_batch_confirmation_local_only(self):
+        from asistente import Assistant
+        from unittest.mock import MagicMock,patch
+        a=Assistant.__new__(Assistant);a.db=sqlite3.connect(':memory:');a.db.row_factory=sqlite3.Row
+        a.db.executescript("CREATE TABLE catalog(key TEXT,name TEXT,line TEXT,target TEXT,cls TEXT,qty INTEGER); CREATE TABLE log(action TEXT,key TEXT,detail TEXT);")
+        a.db.execute("INSERT INTO catalog VALUES('001','NO USAR','GENERAL','NO USAR O DESCONTINUADOS','V2.2 / F11 enviado / verificar',NULL)")
+        a.db.execute("INSERT INTO catalog VALUES('002','FILTRO','GENERAL','FILTROS','',8)");a.db.commit()
+        a.blocked=MagicMock(return_value=False);a.keys=MagicMock(return_value=['001']);a.valid_line=MagicMock(return_value=True);a.refresh=MagicMock()
+        with patch('asistente.messagebox.askyesno',return_value=False):a.confirm_batch_saved()
+        self.assertEqual(a.get('001')['line'],'GENERAL')
+        with patch('asistente.messagebox.askyesno',return_value=True):a.confirm_batch_saved()
+        self.assertEqual(a.get('001')['line'],'NO USAR O DESCONTINUADOS');self.assertEqual(a.get('001')['target'],'');self.assertIsNone(a.get('001')['qty']);self.assertEqual(a.get('002')['qty'],8);self.assertEqual(a.get('002')['line'],'GENERAL')
+
 if __name__=='__main__':unittest.main()

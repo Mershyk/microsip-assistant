@@ -1,0 +1,7 @@
+V2.2
+- Automático vigilado con F11 por ficha, una autorización inicial, selección explícita y registro sin confirmación falsa.
+- Confirmar tanda revisada: actualiza solo líneas locales verificadas por usuario.
+- Escape comprobado durante pausas automáticas; no revierte guardados.
+- NO (USAR CLAVE) y NO SAR ESTA CLAVE excluidos del inventario.
+- Conserva flechas nativas, datos, inventario parcial y modos anteriores.
+- 11 pruebas unitarias (RDP simulado); Windows y F11 reales pendientes.

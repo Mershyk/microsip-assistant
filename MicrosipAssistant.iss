@@ -1,7 +1,7 @@
 [Setup]
 AppId=MicrosipAssistantV1
 AppName=Microsip Assistant
-AppVersion=2.1.3
+AppVersion=2.2.0
 DefaultDirName={localappdata}\Programs\Microsip Assistant
 DefaultGroupName=Microsip Assistant
 PrivilegesRequired=lowest
