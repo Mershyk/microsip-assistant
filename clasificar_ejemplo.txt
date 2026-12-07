@@ -1,0 +1,2 @@
+Clave	Línea destino
+DEMO-001	PISTONES

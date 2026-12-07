@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """Microsip Assistant V1 - local data, supervised RDP input; never saves in Microsip."""
 import csv, ctypes, io, os, re, sqlite3, sys, time, unicodedata
+from datetime import datetime
 from pathlib import Path
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox, simpledialog
@@ -12,7 +13,10 @@ DB = APP / 'inventario.sqlite3'
 def norm(s):
     return ''.join(c for c in unicodedata.normalize('NFD', str(s).upper()) if unicodedata.category(c) != 'Mn')
 def excluded(name, line=''):
-    return 'NO USAR' in norm(name+' '+line)
+    return bool(re.search(r'\bNO\s+USAR\w*\b|\bNO\s+SE\s+USA\w*\b|\bDESCONTINUAD\w*\b', norm(name+' '+line)))
+DISCONTINUED_LINE = 'NO USAR O DESCONTINUADOS'
+def can_classify(name, line, target):
+    return not excluded(name, line) or norm(target.strip()) == DISCONTINUED_LINE
 def quantity(s):
     s=str(s).strip()
     if not re.fullmatch(r'\d+',s): raise ValueError('Usa una cantidad entera de 0 o más.')
@@ -31,18 +35,47 @@ def parse_rows(text, sep='auto'):
         except csv.Error: sep='\t'
     return [r for r in csv.reader(io.StringIO(text),delimiter=sep) if any(v.strip() for v in r)]
 
+def proposal_records(rows,get,valid_line):
+    if not rows: return {},['Archivo vacío.']
+    header=[norm(v.strip()) for v in rows[0]]
+    try:
+        ki=header.index('CLAVE');ti=next(i for i,v in enumerate(header) if v in ('LINEA DESTINO','LINEA PROPUESTA'));ni=header.index('NOMBRE') if 'NOMBRE' in header else None
+    except (ValueError,StopIteration):return {},['Encabezados requeridos: Clave y Línea destino; Nombre opcional.']
+    records={};errors=[];seen=set()
+    for i,row in enumerate(rows[1:],2):
+        try:
+            key=row[ki].strip();target=row[ti].strip();r=get(key)
+            if not key or key in seen:raise ValueError('clave vacía o duplicada: '+key)
+            seen.add(key)
+            if not r:raise ValueError('clave desconocida: '+key)
+            if ni is not None and ' '.join(norm(row[ni]).split())!=' '.join(norm(r['name']).split()):raise ValueError('nombre distinto al catálogo local: '+key)
+            if not valid_line(target):raise ValueError('línea inexistente o vacía: '+target)
+            if not can_classify(r['name'],r['line'],target):raise ValueError('NO USAR: destino no permitido: '+key)
+            if target!=r['line']:records[key]=target
+        except (IndexError,ValueError) as e:errors.append(f'Fila {i}: {e}')
+    return records,errors
+
 RULES=[('PISTON','PISTONES'),('PISTÓN','PISTONES'),('MAZA','MAZAS PARA RUEDAS'),('KIT DE EMBRAGUE','KIT DE EMBRAGUE'),('BANDA DE TIEMPO','BANDAS DE TIEMPO'),('CEDAZO','EMPAQUES Y CEDAZOS'),('EMPAQUE','EMPAQUES Y CEDAZOS'),('FILTRO','FILTROS')]
 
 class Assistant:
     def __init__(self, root):
-        self.root=root; root.title('Microsip Assistant | V1'); root.geometry('1160x730'); root.minsize(900,600)
+        self.root=root; root.title('Microsip Assistant | V2'); root.geometry('1160x730'); root.minsize(900,600)
+        existed=DB.exists()
         self.db=sqlite3.connect(DB); self.db.row_factory=sqlite3.Row
+        if existed:
+            has_settings=self.db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='settings'").fetchone()
+            migrated=has_settings and self.db.execute("SELECT 1 FROM settings WHERE k='v2_migration'").fetchone()
+            if not migrated:
+                backup=APP / ('respaldo_antes_V2_'+datetime.now().strftime('%Y%m%d_%H%M%S_%f')+'.sqlite3')
+                with sqlite3.connect(backup) as dest: self.db.backup(dest)
         self.db.executescript('''CREATE TABLE IF NOT EXISTS catalog(key TEXT PRIMARY KEY,name TEXT NOT NULL DEFAULT '',line TEXT NOT NULL DEFAULT '',qty INTEGER, target TEXT NOT NULL DEFAULT '',inv TEXT NOT NULL DEFAULT '',cls TEXT NOT NULL DEFAULT ''); CREATE TABLE IF NOT EXISTS log(id INTEGER PRIMARY KEY,ts TEXT DEFAULT (datetime('now','localtime')),action TEXT,key TEXT,detail TEXT); CREATE TABLE IF NOT EXISTS rules(id INTEGER PRIMARY KEY,word TEXT,line TEXT); CREATE TABLE IF NOT EXISTS settings(k TEXT PRIMARY KEY,v TEXT);''')
         if not self.db.execute("SELECT 1 FROM settings WHERE k='rules_init'").fetchone():
             self.db.executemany('INSERT INTO rules(word,line) VALUES(?,?)',RULES); self.db.execute("INSERT INTO settings VALUES('rules_init','1')"); self.db.commit()
-        self.busy=False; self.stop=False; self.job=None; self.pending=None
+        self.db.execute('CREATE TABLE IF NOT EXISTS lines(name TEXT PRIMARY KEY)')
+        self.db.execute("INSERT OR IGNORE INTO settings VALUES('v2_migration','1')"); self.db.commit()
+        self.busy=False; self.stop=False; self.job=None; self.pending=None; self.only_pending={}
         self.style=ttk.Style(); self.style.theme_use('clam'); self.style.configure('Treeview',rowheight=26); self.style.configure('TButton',padding=5); self.style.configure('Header.TLabel',font=('Segoe UI',19,'bold')); self.style.configure('Hint.TLabel',foreground='#475569')
-        head=ttk.Frame(root,padding=(18,13)); head.pack(fill='x'); ttk.Label(head,text='Microsip Assistant',style='Header.TLabel').pack(side='left'); ttk.Label(head,text='V1  •  Datos locales  •  RDP supervisado',style='Hint.TLabel').pack(side='right')
+        head=ttk.Frame(root,padding=(18,13)); head.pack(fill='x'); ttk.Label(head,text='Microsip Assistant',style='Header.TLabel').pack(side='left'); ttk.Label(head,text='V2  •  Inventario parcial  •  RDP supervisado',style='Hint.TLabel').pack(side='right')
         self.stats=tk.StringVar(); ttk.Label(root,textvariable=self.stats,padding=(18,3)).pack(anchor='w')
         self.tabs=ttk.Notebook(root); self.tabs.pack(fill='both',expand=True,padx=14,pady=8)
         self.frames={}
@@ -59,16 +92,25 @@ class Assistant:
         ttk.Button(bar,text=label,command=fn).pack(side='left',padx=3,pady=3)
     def bar(self,parent):
         b=ttk.Frame(parent); b.pack(fill='x'); return b
+    def setting(self,k,default=''):
+        r=self.db.execute('SELECT v FROM settings WHERE k=?',(k,)).fetchone();return r[0] if r else default
+    def save_settings(self,values):
+        self.db.executemany('INSERT OR REPLACE INTO settings(k,v) VALUES(?,?)',values.items());self.db.commit()
+    def valid_line(self,line):
+        return bool(line.strip()) and bool(self.db.execute('SELECT (NOT EXISTS(SELECT 1 FROM lines)) OR EXISTS(SELECT 1 FROM lines WHERE name=?)',(line,)).fetchone()[0])
     def search(self,k,parent):
         b=self.bar(parent); ttk.Label(b,text='Buscar:').pack(side='left'); v=tk.StringVar(); self.filters[k]=v; e=ttk.Entry(b,textvariable=v,width=40); e.pack(side='left',padx=6); v.trace_add('write',lambda *_:self.refresh(k))
         if k in ('inv','cls'):
-            cv=tk.BooleanVar(value=True); self.counters[k]=cv; ttk.Checkbutton(b,text='Ocultar NO USAR',variable=cv,command=lambda:self.refresh(k)).pack(side='left',padx=8)
+            cv=tk.BooleanVar(value=(k=='inv')); self.counters[k]=cv; ttk.Checkbutton(b,text='Ocultar NO USAR',variable=cv,command=lambda:self.refresh(k)).pack(side='left',padx=8)
+        if k in ('inv','cls'):
+            pv=tk.BooleanVar(value=False);self.only_pending[k]=pv
+            ttk.Checkbutton(b,text='Solo pendientes',variable=pv,command=lambda:self.refresh(k)).pack(side='left',padx=5)
     def tree(self,k,parent,cols):
         box=ttk.Frame(parent); box.pack(fill='both',expand=True,pady=8); t=ttk.Treeview(box,columns=[c[0] for c in cols],show='headings',selectmode='extended'); sb=ttk.Scrollbar(box,orient='vertical',command=t.yview); t.configure(yscrollcommand=sb.set); sb.pack(side='right',fill='y'); t.pack(side='left',fill='both',expand=True)
         for id_,title,w in cols: t.heading(id_,text=title); t.column(id_,width=w,minwidth=65,stretch=id_=='name')
         t.tag_configure('excluded',foreground='#9b3333'); t.tag_configure('done',foreground='#187347'); self.trees[k]=t; return t
     def build_catalog(self):
-        f=self.frames['cat']; b=self.bar(f); self.button(b,'Importar TXT / CSV',self.import_catalog); self.button(b,'Agregar / editar artículo',self.add_item); self.button(b,'Exportar catálogo',lambda:self.export('cat')); self.search('cat',f)
+        f=self.frames['cat']; b=self.bar(f); self.button(b,'Importar TXT / CSV',self.import_catalog); self.button(b,'Agregar / editar artículo',self.add_item); self.button(b,'Exportar catálogo',lambda:self.export('cat')); self.button(b,'Importar líneas reales',self.import_lines); self.search('cat',f)
         self.tree('cat',f,[('key','Clave exacta',145),('name','Nombre',430),('line','Línea actual',230),('state','Estado',130)])
         self.trees['cat'].bind('<Double-1>',lambda _:self.add_item())
         ttk.Label(f,text='La clave es el identificador. No se eliminan ceros iniciales, guiones ni prefijos.').pack(anchor='w')
@@ -78,15 +120,15 @@ class Assistant:
         self.tree('inv',f,[('key','Clave',145),('name','Nombre',380),('line','Línea',170),('qty','Conteo físico',105),('state','Envío',150)])
         self.trees['inv'].bind('<Double-1>',lambda _:self.edit_qty()); ttk.Label(f,text='Vacío = no contado. 0 = contado sin existencias. El envío nunca pulsa Guardar.').pack(anchor='w')
     def build_class(self):
-        f=self.frames['cls']; b=self.bar(f); self.button(b,'Sugerir por nombre',self.suggest); self.button(b,'Editar reglas',self.edit_rules); self.button(b,'Asignar línea destino',self.set_target); self.button(b,'Quitar propuesta',self.clear_target); self.button(b,'Exportar cambios',lambda:self.export('cls'))
-        b=self.bar(f); self.button(b,'Reclasificar en RDP',self.classify); self.button(b,'Confirmar guardado manual',self.confirm_class); self.search('cls',f)
+        f=self.frames['cls']; b=self.bar(f); self.button(b,'Sugerir por nombre',self.suggest); self.button(b,'Editar reglas',self.edit_rules); self.button(b,'Asignar línea destino',self.set_target); self.button(b,'Quitar propuesta',self.clear_target); self.button(b,'Exportar cambios',lambda:self.export('cls')); self.button(b,'Importar propuestas',self.import_proposals)
+        b=self.bar(f); self.button(b,'Reclasificar en RDP',self.classify); self.button(b,'Confirmar guardado manual',self.confirm_class); self.button(b,'Seleccionar visibles',lambda:self.trees['cls'].selection_set(self.trees['cls'].get_children())); self.search('cls',f)
         self.tree('cls',f,[('key','Clave',135),('name','Nombre',350),('line','Línea actual',175),('target','Línea propuesta',175),('state','Estado',150)])
         self.trees['cls'].bind('<Double-1>',lambda _:self.set_target()); ttk.Label(f,text='Las sugerencias son locales. Confirma los nombres exactos de las líneas y guarda cada artículo en Microsip.').pack(anchor='w')
     def build_log(self):
         f=self.frames['log']; b=self.bar(f); self.button(b,'Actualizar',self.refresh); self.button(b,'Abrir carpeta de datos',lambda:os.startfile(APP) if sys.platform=='win32' else messagebox.showinfo('Datos',str(APP))); self.tree('log',f,[('ts','Fecha y hora',155),('action','Operación',180),('key','Clave',150),('name','Detalle',500)])
     def refresh(self,k=None):
         rows=list(self.db.execute('SELECT * FROM catalog ORDER BY key COLLATE NOCASE'))
-        self.stats.set(f'Catálogo: {len(rows):,}   |   Contados: {sum(r["qty"] is not None for r in rows):,}   |   Cambios de línea pendientes: {sum(bool(r["target"]) and r["target"]!=r["line"] for r in rows):,}')
+        self.stats.set(f'Catálogo: {len(rows):,}   |   Contados: {sum(r["qty"] is not None and not excluded(r["name"],r["line"]) for r in rows):,}   |   Cambios de línea pendientes: {sum(bool(r["target"]) and r["target"]!=r["line"] for r in rows):,}')
         for tab in ([k] if k else self.trees):
             t=self.trees[tab]; old=t.selection(); t.delete(*t.get_children())
             if tab=='log':
@@ -97,6 +139,9 @@ class Assistant:
                 bad=excluded(r['name'],r['line']); tag='excluded' if bad else ''
                 if q not in norm(' '.join([r['key'],r['name'],r['line'],r['target']])): continue
                 if tab in self.counters and self.counters[tab].get() and bad: continue
+                if tab in self.only_pending and self.only_pending[tab].get():
+                    if tab=='inv' and (bad or r['qty'] is None or r['inv']):continue
+                    if tab=='cls' and (not r['target'] or r['target']==r['line']):continue
                 if tab=='cat': values=(r['key'],r['name'],r['line'],'NO USAR' if bad else 'Activo')
                 elif tab=='inv': values=(r['key'],r['name'],r['line'],'' if r['qty'] is None else r['qty'],r['inv'] or ('Pendiente' if r['qty'] is not None else 'Sin contar')); tag=tag or ('done' if r['inv'] else '')
                 else: values=(r['key'],r['name'],r['line'],r['target'],r['cls'] or ('Propuesto' if r['target'] else 'Sin propuesta')); tag=tag or ('done' if r['cls']=='Confirmado manual' else '')
@@ -148,6 +193,35 @@ class Assistant:
             if len([x for x in m.values() if x is not None])!=len(set(x for x in m.values() if x is not None)):messagebox.showerror('Columnas','No repitas columnas.',parent=win);return
             result.append((state['rows'][1 if hdr.get() else 0:],m));win.destroy()
         cb.bind('<<ComboboxSelected>>',update);hdr.trace_add('write',update);update();ttk.Button(win,text='Importar con esta configuración',command=accept).pack(pady=10);self.root.wait_window(win);return result[0] if result else None
+    def import_lines(self):
+        if self.blocked():return
+        path=filedialog.askopenfilename(filetypes=[('TXT/CSV/TSV','*.txt *.csv *.tsv')])
+        if not path:return
+        try:
+            raw=decode_file(path);rows=parse_rows(raw,'\t') if '\t' in raw else [[v] for v in raw.splitlines() if v.strip()]
+            if not rows:raise ValueError('Archivo vacío.')
+            first=norm(rows[0][0].strip());start=1 if first in ('LINEA','LINEAS','LINEA DE ARTICULOS','NOMBRE','CATEGORIA') else 0
+            if any(len(r)!=1 for r in rows[start:]):raise ValueError('Usa un TXT de una sola columna: nombre exacto de la línea.')
+            names=list(dict.fromkeys(r[0].strip() for r in rows[start:] if r[0].strip()))
+            if not names:raise ValueError('No hay líneas.')
+            if not messagebox.askyesno('Líneas reales',f'Se reemplazará la lista local de líneas permitidas ({len(names)}). No cambia artículos. ¿Continuar?'):return
+            with self.db:
+                self.db.execute('DELETE FROM lines');self.db.executemany('INSERT INTO lines VALUES(?)',[(v,) for v in names])
+            self.log('Importar líneas',detail=str(len(names)));self.refresh()
+        except Exception as e:messagebox.showerror('Líneas',str(e))
+    def import_proposals(self):
+        if self.blocked():return
+        path=filedialog.askopenfilename(filetypes=[('TXT/CSV/TSV','*.txt *.csv *.tsv')])
+        if not path:return
+        try:
+            records,errors=proposal_records(parse_rows(decode_file(path)),self.get,self.valid_line)
+            if errors:raise ValueError('No se importó nada:\n'+'\n'.join(errors[:15]))
+            if not records:raise ValueError('No hay propuestas nuevas.')
+            sample='\n'.join(f'{k} → {v}' for k,v in list(records.items())[:6])
+            if not messagebox.askyesno('Importar propuestas',f'{len(records)} propuestas por clave exacta (reemplazan propuestas locales de esas claves). No cambia Microsip.\n{sample}\n¿Continuar?'):return
+            with self.db:self.db.executemany("UPDATE catalog SET target=?,cls='' WHERE key=?",[(v,k) for k,v in records.items()])
+            self.log('Importar propuestas',detail=str(len(records)));self.refresh()
+        except Exception as e:messagebox.showerror('Propuestas',str(e))
     def import_catalog(self):
         if self.blocked():return
         data=self.mapping('cat');
@@ -208,13 +282,15 @@ class Assistant:
             self.db.executemany("UPDATE catalog SET inv='' WHERE key=?",[(x,) for x in ks]);self.log('Reintentar envío',detail=str(len(ks)));self.refresh()
     def set_target(self):
         if self.blocked():return
-        ks=self.keys('cls'); ks=[k for k in ks if not excluded(self.get(k)['name'],self.get(k)['line'])]
-        if not ks:messagebox.showinfo('Clasificar','Selecciona artículos activos.');return
-        win=tk.Toplevel(self.root);win.title('Línea destino');win.transient(self.root);win.grab_set();ttk.Label(win,text=f'{len(ks)} artículos. Escribe la línea exacta de Microsip:',padding=12).pack();v=tk.StringVar(); opts=[r[0] for r in self.db.execute("SELECT DISTINCT line FROM catalog WHERE line<>'' ORDER BY line")];c=ttk.Combobox(win,textvariable=v,values=opts,width=50);c.pack(padx=12,pady=5);c.focus_set()
+        ks=self.keys('cls')
+        if not ks:messagebox.showinfo('Clasificar','Selecciona artículos.');return
+        win=tk.Toplevel(self.root);win.title('Línea destino');win.transient(self.root);win.grab_set();ttk.Label(win,text=f'{len(ks)} artículos. Escribe la línea exacta de Microsip:',padding=12).pack();v=tk.StringVar(); opts=[r[0] for r in self.db.execute('SELECT name FROM lines ORDER BY name')] or [r[0] for r in self.db.execute("SELECT DISTINCT line FROM catalog WHERE line<>'' ORDER BY line")];c=ttk.Combobox(win,textvariable=v,values=opts,width=50);c.pack(padx=12,pady=5);c.focus_set()
         if len(ks)==1:v.set(self.get(ks[0])['target'] or self.get(ks[0])['line'])
         def go():
             line=v.get().strip()
-            if not line:return
+            if not self.valid_line(line):messagebox.showerror('Línea','La línea no está en el catálogo de líneas importado.',parent=win);return
+            if any(not can_classify(self.get(k)['name'],self.get(k)['line'],line) for k in ks):
+                messagebox.showwarning('NO USAR','Los artículos excluidos solo pueden asignarse a NO USAR O DESCONTINUADOS.',parent=win);return
             self.db.executemany("UPDATE catalog SET target=?,cls='' WHERE key=?",[(line,k) for k in ks]);self.log('Asignar línea local',detail=f'{len(ks)} → {line}');win.destroy();self.refresh()
         ttk.Button(win,text='Asignar',command=go).pack(pady=12);win.bind('<Return>',lambda _:go())
     def clear_target(self):
@@ -237,8 +313,8 @@ class Assistant:
         ks=self.keys('cls') or list(self.trees['cls'].get_children()); rules=list(self.db.execute('SELECT word,line FROM rules ORDER BY id')); n=0
         for key in ks:
             r=self.get(key)
-            if r['target'] or excluded(r['name'],r['line']):continue
-            target=next((line for word,line in rules if norm(word) in norm(r['name'])),None)
+            if r['target']:continue
+            target=(DISCONTINUED_LINE if excluded(r['name'],r['line']) and self.valid_line(DISCONTINUED_LINE) else next((line for word,line in rules if norm(word) in norm(r['name']) and self.valid_line(line) and can_classify(r['name'],r['line'],line)),None))
             if target and norm(target)!=norm(r['line']):self.db.execute("UPDATE catalog SET target=?,cls='' WHERE key=?",(target,key));n+=1
         self.log('Sugerencias locales',detail=str(n));self.refresh();messagebox.showinfo('Sugerencias',f'{n} propuestas nuevas. Revísalas antes de enviar; las reglas iniciales son ejemplos.')
     def export(self,k):
@@ -250,7 +326,7 @@ class Assistant:
                 for r in self.db.execute('SELECT * FROM catalog ORDER BY key'):
                     if k=='cat':w.writerow([r['key'],r['name'],r['line']])
                     elif k=='inv' and r['qty'] is not None and not excluded(r['name'],r['line']):w.writerow([r['key'],r['qty']])
-                    elif k=='cls' and r['target'] and r['target']!=r['line'] and not excluded(r['name'],r['line']):w.writerow([r['key'],r['name'],r['line'],r['target']])
+                    elif k=='cls' and r['target'] and r['target']!=r['line'] and self.valid_line(r['target']) and can_classify(r['name'],r['line'],r['target']):w.writerow([r['key'],r['name'],r['line'],r['target']])
             self.status.set('Exportado: '+p)
         except OSError as e:messagebox.showerror('Exportar',str(e))
     def rdp_ready(self):
@@ -278,7 +354,8 @@ class Assistant:
             self.root.clipboard_clear();self.root.clipboard_append(text);self.root.update_idletasks();time.sleep(max(.45,self.delay));self.check_remote();self.pga.hotkey('ctrl','v')
         else:
             if not re.fullmatch(r'[\x20-\x7e]+',text):raise RuntimeError('Hay caracteres no ASCII; utiliza el modo pegar.')
-            self.pga.write(text,interval=.06)
+            for char in text:
+                self.check_remote();self.pga.write(char);time.sleep(.04)
         time.sleep(self.delay)
     def parse_seq(self,s):
         seq=[x.strip().lower() for x in s.split(',') if x.strip()]
@@ -288,20 +365,23 @@ class Assistant:
         if self.blocked() or not self.rdp_ready():return
         ks=self.keys('inv') or list(self.trees['inv'].get_children()); rows=[self.get(k) for k in ks];rows=[r for r in rows if r['qty'] is not None and not r['inv'] and not excluded(r['name'],r['line'])]
         if not rows:messagebox.showinfo('RDP','No hay conteos pendientes en la selección o filtro actual.');return
-        win=tk.Toplevel(self.root);win.title('Configurar captura remota');win.geometry('610x420');win.transient(self.root);win.grab_set(); ttk.Label(win,text=f'{len(rows)} filas pendientes de captura',font=('Segoe UI',14,'bold'),padding=12).pack(anchor='w')
-        values={}; defaults=[('Tras escribir la clave','Tab'),('Tras escribir cantidad','Enter'),('Pausa entre acciones (segundos)','0.8')]
+        win=tk.Toplevel(self.root);win.title('Configurar captura remota');win.geometry('650x490');win.transient(self.root);win.grab_set(); ttk.Label(win,text=f'{len(rows)} filas pendientes de captura (selección/filtro)',font=('Segoe UI',14,'bold'),padding=12).pack(anchor='w')
+        values={}; defaults=[('Tras escribir la clave',self.setting('inv_after_key','Enter')),('Tras escribir cantidad',self.setting('inv_after_qty','Enter')),('Pausa entre acciones (segundos)',self.setting('inv_delay','1.5'))]
         for label,default in defaults:
             b=ttk.Frame(win,padding=5);b.pack(fill='x');ttk.Label(b,text=label,width=32).pack(side='left');v=tk.StringVar(value=default);ttk.Entry(b,textvariable=v).pack(side='left',fill='x',expand=True);values[label]=v
-        mode=tk.StringVar(value='Teclear'); ttk.Combobox(win,textvariable=mode,values=['Teclear','Pegar (Ctrl+V)'],state='readonly').pack(pady=6)
-        limit=tk.StringVar(value='1');b=ttk.Frame(win);b.pack(pady=6);ttk.Label(b,text='Filas en esta tanda (primera prueba: 1)').pack(side='left');ttk.Entry(b,textvariable=limit,width=7).pack(side='left')
-        ttk.Label(win,text='Abre un inventario nuevo de prueba. Verifica fecha y almacén. Durante la cuenta regresiva, pon el cursor en la celda vacía de clave. Esc o esquina superior izquierda detienen el envío. La detección de ventanas internas de Microsip no es automática.',wraplength=565,padding=10).pack()
+        mode=tk.StringVar(value=self.setting('inv_mode','Teclear')); ttk.Combobox(win,textvariable=mode,values=['Teclear','Pegar (Ctrl+V)'],state='readonly').pack(pady=6)
+        limit=tk.StringVar(value='1');b=ttk.Frame(win);b.pack(pady=6);ttk.Label(b,text='Filas en esta tanda (0 = todas las pendientes)').pack(side='left');ttk.Entry(b,textvariable=limit,width=7).pack(side='left')
+        review=tk.BooleanVar(value=True);ttk.Checkbutton(win,text='Pausar después de cada fila para revisar antes de continuar',variable=review).pack(pady=3)
+        ttk.Label(win,text='Abre un inventario nuevo de prueba. Verifica fecha y almacén. Durante la cuenta regresiva, pon el cursor en la celda vacía de clave. Esc o esquina superior izquierda detienen el envío. No se detectan automáticamente los errores internos de Microsip.',wraplength=565,padding=10).pack()
         def start():
             try:
                 self.after_key=self.parse_seq(values[defaults[0][0]].get());self.after_qty=self.parse_seq(values[defaults[1][0]].get());self.delay=float(values[defaults[2][0]].get());n=quantity(limit.get())
-                if not .2<=self.delay<=10 or not 1<=n<=len(rows):raise ValueError('Pausa 0.2–10 segundos y tanda de 1 hasta el total pendiente.')
+                if n==0:n=len(rows)
+                if not .2<=self.delay<=10 or not 1<=n<=len(rows):raise ValueError('Pausa 0.2–10 segundos y tanda de 0 (todas) o 1 hasta el total pendiente.')
+                if not self.after_key or not self.after_qty:raise ValueError('Las dos secuencias deben contener al menos una tecla.')
             except ValueError as e:messagebox.showerror('Configuración',str(e),parent=win);return
-            if n>1 and not messagebox.askyesno('Captura por tanda','¿Ya verificaste con una fila que la secuencia funciona? No se comprueba el contenido de cada celda automáticamente. Supervisar todas las filas y detener ante cualquier error.',parent=win):return
-            self.mode=mode.get();win.destroy();self.job=rows[:n];self.start_remote('inv')
+            if n>1 and not messagebox.askyesno('Captura por tanda','¿Ya verificaste con una fila que la secuencia funciona? No se comprueba el contenido de cada celda automáticamente. Revisa todas las filas y detén ante cualquier error.',parent=win):return
+            self.review_each=review.get();self.mode=mode.get();self.save_settings({'inv_after_key':values[defaults[0][0]].get(),'inv_after_qty':values[defaults[1][0]].get(),'inv_delay':str(self.delay),'inv_mode':self.mode});win.destroy();self.job=rows[:n];self.start_remote('inv')
         ttk.Button(win,text='Iniciar cuenta regresiva (6 s)',command=start).pack(pady=7)
     def start_remote(self,kind):
         self.busy=True;self.stop=False;self.kind=kind;self.root.iconify(); self.root.after(6000,self.run_remote)
@@ -311,12 +391,21 @@ class Assistant:
             self.remote=self.remote_window()
             if not self.remote:raise RuntimeError('No se detectó Escritorio Remoto activo. No se enviaron teclas.')
             if self.kind=='inv':
+                sent=0
                 for r in self.job:
                     current=r['key'];self.check_remote(); self.send_text(current); self.keys_send(self.after_key);self.send_text(str(r['qty']));self.keys_send(self.after_qty)
-                    self.db.execute("UPDATE catalog SET inv='Enviado / revisar' WHERE key=?",(current,));self.log('Teclas enviadas (sin verificar)',current,str(r['qty']));current=None
-                result=f'Se enviaron las teclas de {len(self.job)} filas. Revisa todas en Microsip antes de guardar. No se guardó automáticamente.'
+                    self.db.execute("UPDATE catalog SET inv='Enviado / revisar' WHERE key=?",(current,));self.log('Teclas enviadas (sin verificar)',current,str(r['qty']));current=None;sent+=1
+                    if self.review_each and sent<len(self.job):
+                        self.root.deiconify()
+                        if not messagebox.askyesno('Revisión de fila',f'{r["key"]}: {r["qty"]}. Comprueba la fila y que el cursor esté en la próxima clave vacía. ¿Continuar? Al aceptar tendrás 6 segundos para volver a RDP.'):
+                            raise RuntimeError('Tanda detenida por el usuario; las filas restantes siguen pendientes.')
+                        self.root.iconify();self.root.update_idletasks();time.sleep(6);self.check_remote()
+                result=f'Se enviaron las teclas de {sent} filas. Revisa todas en Microsip antes de guardar. No se guardó automáticamente.'
+            elif self.kind=='cls_search':
+                r=self.pending;current=r['key'];self.send_text(current);self.keys_send(self.search_seq)
+                result='Clave enviada. Comprueba que abriste el artículo exacto antes de enviar la línea. No se guardó nada.'
             else:
-                r=self.pending; current=r['key'];self.send_text(r['target']);self.log('Línea tecleada (sin verificar)',current,r['target']);self.db.execute("UPDATE catalog SET cls='Revisar en Microsip' WHERE key=?",(current,));self.db.commit();result='Texto de línea enviado. Verifica clave, línea exacta y que se seleccionó la opción correcta. Guarda tú mismo si procede.'
+                r=self.pending; current=r['key'];self.send_text(r['target']);self.keys_send(self.line_seq);self.log('Línea tecleada (sin verificar)',current,r['target']);self.db.execute("UPDATE catalog SET cls='Revisar en Microsip' WHERE key=?",(current,));self.db.commit();result='Texto de línea enviado. Verifica clave, línea exacta y que se seleccionó la opción correcta. Guarda tú mismo si procede.'
         except Exception as e:
             if current:
                 if self.kind=='inv':self.db.execute("UPDATE catalog SET inv='Interrumpido / revisar' WHERE key=?",(current,))
@@ -324,33 +413,47 @@ class Assistant:
             result=f'Detenido: {e}. Revisa el documento remoto; puede haber una fila parcialmente escrita. No reintentes sin comprobarlo.'
         finally:
             self.busy=False;self.root.deiconify();self.refresh();self.status.set(result);messagebox.showinfo('Resultado RDP',result)
-            if self.kind=='cls' and getattr(self,'class_queue',[]):self.class_dialog()
+            if self.kind in ('cls','cls_search') and getattr(self,'class_queue',[]):self.class_dialog()
     def classify(self):
         if self.blocked():return
-        ks=self.keys('cls') or list(self.trees['cls'].get_children());rows=[self.get(k) for k in ks];rows=[r for r in rows if r['target'] and r['target']!=r['line'] and not excluded(r['name'],r['line'])]
+        ks=self.keys('cls') or list(self.trees['cls'].get_children());rows=[self.get(k) for k in ks];rows=[r for r in rows if r['target'] and r['target']!=r['line'] and self.valid_line(r['target']) and can_classify(r['name'],r['line'],r['target'])]
         if not rows:messagebox.showinfo('Clasificar','No hay propuestas pendientes. Asigna o sugiere una línea primero.');return
         self.class_queue=[r['key'] for r in rows];self.class_dialog()
     def class_dialog(self):
         if not self.class_queue:return
-        r=self.get(self.class_queue[0]); self.pending=r;win=tk.Toplevel(self.root);win.title('Reclasificación guiada');win.geometry('660x395');win.transient(self.root)
+        r=self.get(self.class_queue[0]); self.pending=r;win=tk.Toplevel(self.root);win.title('Reclasificación guiada');win.geometry('730x535');win.transient(self.root);win.grab_set()
         ttk.Label(win,text=f'{len(self.class_queue)} cambios en cola',font=('Segoe UI',14,'bold'),padding=12).pack(anchor='w')
         ttk.Label(win,text=f'Clave: {r["key"]}\nNombre: {r["name"]}\nLínea actual: {r["line"]}\nDestino: {r["target"]}',wraplength=620,padding=10).pack(anchor='w')
         def copy(s):self.root.clipboard_clear();self.root.clipboard_append(s);self.root.update_idletasks()
         b=self.bar(win);self.button(b,'Copiar clave',lambda:copy(r['key']));self.button(b,'Copiar línea destino',lambda:copy(r['target']))
         ttk.Label(win,text='1. Abre el artículo en Microsip por su clave exacta.\n2. Verifica la clave principal y selecciona el campo Línea del artículo.\n3. Selecciona la línea manualmente o prueba el envío de texto.\n4. Revisa la línea y guarda en Microsip; después confirma aquí.',wraplength=620,padding=10).pack(anchor='w')
-        mode=tk.StringVar(value='Teclear');ttk.Combobox(win,textvariable=mode,values=['Teclear','Pegar (Ctrl+V)'],state='readonly').pack()
+        mode=tk.StringVar(value=self.setting('cls_mode','Teclear'));ttk.Combobox(win,textvariable=mode,values=['Teclear','Pegar (Ctrl+V)'],state='readonly').pack()
+        search_keys=tk.StringVar(value=self.setting('cls_search_seq','Enter'));line_keys=tk.StringVar(value=self.setting('cls_line_seq',''))
+        for label,var in [('Tras escribir clave en búsqueda',search_keys),('Tras escribir línea (vacío = ninguna tecla)',line_keys)]:
+            b=self.bar(win);ttk.Label(b,text=label,width=42).pack(side='left');ttk.Entry(b,textvariable=var,width=20).pack(side='left')
+        def search_send():
+            if not self.rdp_ready():return
+            try:self.search_seq=self.parse_seq(search_keys.get())
+            except ValueError as e:messagebox.showerror('Teclas',str(e),parent=win);return
+            if not messagebox.askyesno('Buscar clave','Enfoca el campo de búsqueda POR CLAVE en Microsip y selecciona su contenido. Se escribirá la clave y la secuencia indicada. Comprueba manualmente el resultado.',parent=win):return
+            self.mode=mode.get();self.delay=1.5;self.save_settings({'cls_mode':self.mode,'cls_search_seq':search_keys.get(),'cls_line_seq':line_keys.get()});win.destroy();self.start_remote('cls_search')
         def send():
             if not self.rdp_ready():return
-            if not messagebox.askyesno('Enviar línea','El campo de línea debe estar enfocado y su texto seleccionado. El programa solo tecleará el destino, sin pulsar Enter ni Guardar. ¿Continuar?',parent=win):return
-            self.mode=mode.get();self.delay=.8;win.destroy();self.start_remote('cls')
+            try:self.line_seq=self.parse_seq(line_keys.get())
+            except ValueError as e:messagebox.showerror('Teclas',str(e),parent=win);return
+            if not messagebox.askyesno('Enviar línea','¿Verificaste la clave principal exacta? Enfoca el campo Línea del artículo y selecciona su texto. Se escribirá el destino y las teclas configuradas. Deja la secuencia vacía hasta probarla; Enter podría guardar según la ventana. ¿Continuar?',parent=win):return
+            self.mode=mode.get();self.delay=1.5;self.save_settings({'cls_mode':self.mode,'cls_search_seq':search_keys.get(),'cls_line_seq':line_keys.get()});win.destroy();self.start_remote('cls')
         def next_one(confirm=False):
             if confirm:
                 if not messagebox.askyesno('Confirmación','¿Verificaste la clave y el cambio guardado en Microsip?',parent=win):return
                 self.mark_class(r['key'])
             self.class_queue.pop(0);win.destroy();self.class_dialog()
-        b=self.bar(win);self.button(b,'Enviar texto en 6 s',send);self.button(b,'Confirmar guardado y siguiente',lambda:next_one(True));self.button(b,'Omitir',next_one)
+        b=self.bar(win);self.button(b,'Buscar clave en 6 s',search_send);self.button(b,'Enviar línea en 6 s',send);self.button(b,'Confirmar guardado y siguiente',lambda:next_one(True));self.button(b,'Omitir',next_one)
     def mark_class(self,key):
-        r=self.get(key);self.db.execute("UPDATE catalog SET line=target,target='',cls='Confirmado manual' WHERE key=?",(key,));self.log('Guardado confirmado por usuario',key,r['target']);self.refresh()
+        r=self.get(key)
+        if not r['target'] or not self.valid_line(r['target']) or not can_classify(r['name'],r['line'],r['target']):
+            messagebox.showwarning('Clasificar','Destino no permitido.');return
+        self.db.execute("UPDATE catalog SET line=target,target='',cls='Confirmado manual' WHERE key=?",(key,));self.log('Guardado confirmado por usuario',key,r['target']);self.refresh()
     def confirm_class(self):
         if self.blocked():return
         ks=self.keys('cls');

@@ -1,0 +1,11 @@
+V2.0
+- Integra V1.1 sin instalación intermedia; protección NO USAR en inventarios.
+- Enter/Enter y pausa 1.5 s de inicio, persistencia de configuración.
+- Tanda 0: todas las pendientes del ámbito seleccionado o filtrado.
+- Revisión opcional de cada fila, habilitada por defecto, y comprobación de foco.
+- Importación de propuestas por clave exacta, con validación y sin cambios remotos.
+- Importación de listado completo de líneas; filtro Solo pendientes.
+- Búsqueda remota asistida por clave, envío de línea y secuencias configurables.
+- Respaldo previo a migración; se conserva la base local.
+- Pendiente: apertura/guardado de fichas totalmente automático, reconocimiento
+  visual de errores internos y pruebas en Windows/RDP real.

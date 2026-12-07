@@ -1,50 +1,69 @@
-MICROSIP ASSISTANT V1 — Prototipo para Windows
-============================================
-Requisitos del instalador compilado: Windows de 64 bits. Python y las
-dependencias se incluyen en el paquete. No instala nada en el servidor.
-Este proyecto permite construir el instalador; el EXE no se ha compilado
-ni probado durante esta entrega.
+MICROSIP ASSISTANT V2 — Windows / Escritorio Remoto
+==================================================
+Proyecto del instalador, NO contiene el Setup.exe compilado. Compila mediante
+GitHub Actions (GENERAR_INSTALADOR.txt); no necesitas Python en tu PC.
+No se conecta a Firebird ni instala nada en el servidor. No subir catálogos
+reales ni conteos a GitHub. Los ejemplos incluidos son ficticios.
 
-Datos: %LOCALAPPDATA%\MicrosipAssistant\inventario.sqlite3
-El catálogo, conteos, propuestas e historial se guardan en ese archivo.
-Cierra la aplicación antes de copiarlo como respaldo. No hay conexión con Firebird.
+ACTUALIZACIÓN DESDE V1 O V1.1
+Cierra la aplicación antes de instalar. Conserva el mismo AppId y carpeta:
+%LOCALAPPDATA%\MicrosipAssistant\inventario.sqlite3
+Copia esa carpeta como respaldo. V2 crea también un respaldo automático
+antes de migrar una base existente por primera vez. Conserva catálogo,
+conteos, propuestas, historial y reglas. No es necesario reinstalar V1.1.
 
 CATÁLOGO
-Importa TXT/CSV delimitado por tabulación, coma, punto y coma o barra vertical.
-Configura encabezados y columnas de clave, nombre y línea. Respeta ceros y guiones.
-No admite PDF, Excel XLSX directo ni TXT de ancho fijo. Exporta a CSV/TXT antes.
-Los archivos de ejemplo son ficticios; jamás los envíes a Microsip.
+Importa TXT/CSV/TSV delimitado; Clave y Nombre, Línea si está disponible.
+Respeta los ceros iniciales, guiones y prefijos. No admite PDF/XLSX directo.
+Importar líneas reales: TXT de una columna, una línea exacta por fila,
+encabezado opcional Línea. Importa el listado COMPLETO, no solo dos categorías.
+Si hay un listado importado, las propuestas deben coincidir exactamente.
+Sin listado, tú verificas el nombre de la línea en Microsip.
 
-INVENTARIO
-Selecciona un artículo y captura la cantidad física, o importa clave/cantidad.
-Vacío es pendiente; 0 es conteo real. Solo cantidades enteras no negativas.
-Por defecto oculta NO USAR; se excluyen del envío aunque estén visibles.
-Antes de enviar, abre un documento de prueba SIN GUARDAR en Microsip y verifica
-almacén y fecha. Selecciona una fila local y envía una sola en la primera prueba.
-Durante los 6 segundos, activa Escritorio Remoto y enfoca la celda vacía de clave.
-Secuencia inicial configurable: clave, Tab, cantidad, Enter. Ajusta tras la prueba.
-Teclear usa distribución de teclado de Windows; confirma guiones y caracteres.
-Modo pegar depende de que RDP permita portapapeles y Microsip acepte Ctrl+V.
-La esquina superior izquierda detiene el envío; cambiar de ventana también.
-Esc también lo detiene si Windows lo detecta, pero puede llegar a Microsip.
-El control de foco NO detecta diálogos internos de Microsip. Supervisa siempre.
-No hay OCR ni comprobación de valores escritos. No se pulsa Guardar.
-Enviado / revisar indica teclas enviadas, no un cambio confirmado en el servidor.
-Si el envío se interrumpe, comprueba la fila remota antes de marcar para reintentar.
+INVENTARIO PARCIAL
+Importar conteos: TXT UTF-8 tabulado Clave y Cantidad (comando /inventario).
+Vacío = pendiente; 0 = conteo confirmado. No se genera cero por omisión.
+Importar reemplaza solo los conteos locales de las claves incluidas.
+NO USAR o DESCONTINUADOS se excluyen siempre de los conteos enviados/exportados.
+Antes de enviar, abre un inventario de prueba SIN GUARDAR y confirma fecha y
+almacén. Usa las filas seleccionadas o, si no hay selección, las visibles.
+Configuración inicial: clave, Enter, cantidad, Enter; pausa 1.5 segundos.
+Se recuerdan los últimos ajustes. Tanda 1 por defecto; 0 = todas las pendientes
+de la selección/filtro actual. Activa Solo pendientes para reducir la lista.
+Pausar para revisar cada fila viene activado; puedes desactivarlo una vez
+validado el flujo, supervisando continuamente. Tras cada pausa, tienes 6 s
+para volver al RDP y enfocar la próxima clave vacía.
+La esquina superior izquierda, Esc detectado o cambio de ventana detienen
+el envío. No se reconoce visualmente el contenido de celdas ni los diálogos
+internos de Microsip. La pausa por fila permite revisar y detener manualmente.
+Enviado / revisar no significa guardado. Si descartas un documento, selecciona
+las filas y marca pendientes de envío después de comprobarlo.
+El envío no pulsa un botón Guardar; verifica que la secuencia no lo active.
+No apliques cambios reales hasta confirmar que la edición 2006 procesa solo
+los artículos incluidos y conserva las existencias de todos los omitidos.
 
 CLASIFICACIÓN
-Edita reglas de palabras clave = nombre exacto de línea de Microsip. Las reglas
-incluidas son ejemplos, no un catálogo oficial. Sugerir por nombre analiza las
-filas seleccionadas o visibles. Revisa las propuestas y asigna líneas en lote.
-El modo RDP es guiado: copia la clave, abre el artículo en Microsip y comprueba
-su clave principal, enfoca Línea del artículo, selecciona la línea correcta o
-prueba Enviar texto. No selecciona ni guarda automáticamente una línea remota.
-Si usas Enviar texto, revisa manualmente el resultado en Microsip, guarda si es
-correcto y vuelve al asistente para confirmar guardado. La cola se puede reabrir.
-No se cambia nombre, clave, costos ni existencias desde este módulo.
+Importar propuestas: TXT/CSV con encabezados Clave y Línea destino; Nombre
+opcional (si está presente debe coincidir con el catálogo). Rechaza claves
+inexistentes, duplicados, líneas inválidas y destinos no permitidos. Importación
+atómica: si hay un error, no aplica ninguna propuesta. No cambia la línea actual.
+NO USAR: importa primero su catálogo específico, después sus propuestas.
+Los artículos NO USAR solo se pueden reclasificar a NO USAR O DESCONTINUADOS;
+continúan bloqueados en inventario aunque se vean en el catálogo.
+Las reglas por nombre son sugerencias; no reemplazan propuestas ya asignadas.
+Reclasificar en RDP prepara una cola. Buscar clave en 6 s teclea la clave y
+una secuencia configurable (Enter por defecto; aún no verificada en tu RDP).
+Debes enfocar el campo de búsqueda POR CLAVE y seleccionar su contenido.
+Abre/verifica la ficha exacta antes de Enviar línea en 6 s; enfoca Línea del
+artículo. Por defecto no envía teclas adicionales tras la línea. No configures
+Enter hasta confirmar que no provoca un guardado inesperado. Guarda tú mismo
+solo tras revisar. Confirma guardado y siguiente para actualizar el catálogo local.
+La apertura y guardado remotos siguen requiriendo intervención; no es una
+reclasificación desatendida. No se modifican cantidades desde clasificación.
 
-LIMITACIONES
-No probado contra un servidor Microsip real ni ejecutado en Windows durante su
-preparación. No se garantiza compatibilidad con la distribución de teclado o
-configuración de tu RDP. Primera prueba: un artículo, documento descartable y
-sin guardar. No usar en producción hasta verificar la secuencia y autorización.
+PRUEBAS Y LÍMITES
+Sintaxis, pruebas unitarias, interfaz Tk, respaldo/migración y exportación parcial
+probados en Linux. Los archivos de propuestas reales se verificaron contra sus
+catálogos correspondientes. Instalador Windows y RDP no probados aquí.
+No hay OCR ni validación automática de datos guardados en Microsip. La versión
+no está firmada digitalmente. Usa pruebas descartables y autorización de empresa.
