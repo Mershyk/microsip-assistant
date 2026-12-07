@@ -1,0 +1,1 @@
+V2.1.2: prueba continua de un artículo sin confirmaciones intermedias ni F11/F12; opción solo navegación sin escribir la categoría. Conserva prueba guiada, supervisión, bloqueos de reintento, parada de emergencia y respaldo local. No verifica foco dentro del RDP.

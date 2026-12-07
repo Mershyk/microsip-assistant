@@ -1,0 +1,1 @@
+V2.1.1: navegación separada de la escritura de la línea. Confirmación de foco obligatoria. Secuencia de navegación editable. F11 solo con aprobación supervisada. Conserva bloqueos de reintento de V2.1. No se verifica el foco automáticamente; prueba remota pendiente.
